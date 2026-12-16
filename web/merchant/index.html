@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>بوابة التاجر · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+  <script src="/js/app/map-picker.js"></script>
+</head>
+<body data-portal="merchant" data-page="home" data-title="بوابة التاجر">
+<div id="page" hidden>
+  <!-- نظرة عامة -->
+  <section data-view="home">
+    <div class="page-head">
+      <div><h2 id="hello">مرحباً</h2><p id="helloSub">إدارة متجرك ومنتجاتك وطلباتك على السوق</p></div>
+      <div class="page-actions"><button class="btn" data-new data-i="plus">منتج جديد</button></div>
+    </div>
+    <div class="notice warn hidden" id="pendingNotice" style="margin-bottom:16px"><span data-i="hourglass"></span><span>حسابك أو متجرك بانتظار مراجعة الإدارة. يمكنك تجهيز بياناتك، وسيتاح نشر المنتجات بعد التفعيل.</span></div>
+    <section class="kpis cols-3" id="kpis"></section>
+    <div class="grid grid-12" style="margin-top:18px">
+      <section class="card span-7">
+        <div class="card-h"><h3><span data-i="receipt"></span> أحدث الطلبات</h3><a class="btn ghost sm" href="#orders">الكل</a></div>
+        <div class="list" id="recentOrders"></div>
+      </section>
+      <section class="card span-5">
+        <div class="card-h"><h3><span data-i="triangle-alert"></span> يحتاج انتباهك</h3><a class="btn ghost sm" href="#products">المنتجات</a></div>
+        <div class="list" id="attention"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- المنتجات -->
+  <section data-view="products" hidden>
+    <div class="page-head">
+      <div><h2>منتجاتي</h2><p>تُراجع المنتجات الجديدة والتعديلات الجوهرية من الإدارة قبل الظهور في المتجر</p></div>
+      <div class="page-actions"><button class="btn" data-new data-i="plus">منتج جديد</button></div>
+    </div>
+    <section class="card flush">
+      <div style="padding:16px 16px 0"><div class="toolbar">
+        <div class="search grow"><span data-i="search"></span><input class="input" id="pq" placeholder="بحث بالاسم أو SKU…"></div>
+        <div class="seg" id="pSt"><button data-s="" class="active">الكل</button><button data-s="approved">معتمدة</button><button data-s="pending">بانتظار المراجعة</button><button data-s="rejected">مرفوضة</button></div>
+      </div></div>
+      <div class="table-wrap"><table class="table responsive"><thead><tr><th>المنتج</th><th>السعر</th><th>المخزون</th><th>المتجر</th><th>الحالة</th><th></th></tr></thead><tbody id="pRows"></tbody></table></div>
+    </section>
+  </section>
+
+  <!-- الطلبات -->
+  <section data-view="orders" hidden>
+    <div class="page-head"><div><h2>الطلبات</h2><p>الطلبات التي تحتوي على منتجات من متاجرك</p></div></div>
+    <section class="kpis cols-3" id="oKpis"></section>
+    <div class="stack" id="oList" style="margin-top:18px"></div>
+  </section>
+
+  <!-- المتاجر -->
+  <section data-view="stores" hidden>
+    <div class="page-head"><div><h2>متاجري</h2><p>بيانات المتجر الظاهرة للعملاء</p></div></div>
+    <div class="grid grid-12" id="sList"></div>
+  </section>
+
+  <!-- الحساب -->
+  <section data-view="profile" hidden>
+    <div class="page-head"><div><h2>حسابي</h2><p>بياناتك، الحساب البنكي، كلمة المرور والمظهر</p></div></div>
+    <div class="grid grid-12">
+      <section class="card span-4" style="text-align:center">
+        <div class="avatar" id="av" style="width:88px;height:88px;border-radius:28px;font-size:2rem;margin:6px auto 12px"></div>
+        <h3 id="mName" style="font-size:1.2rem"></h3>
+        <p class="muted ltr" id="mContact"></p>
+        <div style="margin-top:10px" id="mStatus"></div>
+        <hr class="divider">
+        <div class="label" style="text-align:right">المظهر</div>
+        <div class="seg" id="theme" style="width:100%"><button data-t="light" style="flex:1" data-i="sun">فاتح</button><button data-t="dark" style="flex:1" data-i="moon">داكن</button><button data-t="auto" style="flex:1" data-i="monitor">تلقائي</button></div>
+      </section>
+      <div class="span-8 stack">
+        <section class="card">
+          <div class="card-h"><h3><span data-i="circle-user"></span> البيانات</h3></div>
+          <form class="form" id="meForm">
+            <div class="field"><label>الاسم <span class="req">*</span></label><input class="input" name="name"></div>
+            <div class="field"><label>اسم الشركة</label><input class="input" name="company_name"></div>
+            <div class="field full"><label>الحساب البنكي / IBAN</label><input class="input ltr" name="bank_details" autocomplete="off" placeholder="اتركه فارغاً لعدم التغيير"><div class="hint" id="bankHint"></div></div>
+            <div class="field full"><button class="btn" type="submit" data-i="save">حفظ</button></div>
+          </form>
+        </section>
+        <section class="card">
+          <div class="card-h"><div><h3><span data-i="key-round"></span> تغيير كلمة المرور</h3><p>سيتم تسجيل خروجك من الأجهزة الأخرى</p></div></div>
+          <form class="form" id="pwForm">
+            <div class="field full"><label>كلمة المرور الحالية</label><input class="input" type="password" name="current" autocomplete="current-password"></div>
+            <div class="field"><label>كلمة المرور الجديدة</label><input class="input" type="password" name="next" autocomplete="new-password"><div class="hint">8 أحرف على الأقل، حروف وأرقام</div></div>
+            <div class="field"><label>تأكيد كلمة المرور</label><input class="input" type="password" name="confirm" autocomplete="new-password"></div>
+            <div class="field full"><button class="btn" type="submit" data-i="lock">تغيير كلمة المرور</button></div>
+          </form>
+        </section>
+      </div>
+    </div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast, badge } = BS;
+  const APPROVAL = { approved: ["ok", "معتمد"], pending: ["warn", "بانتظار المراجعة"], rejected: ["bad", "مرفوض"] };
+  const appr = (s) => { const [t, l] = APPROVAL[s] || ["", s || "—"]; return `<span class="badge ${t}">${l}</span>`; };
+  const S = { me: null, stats: null, products: [], orders: null, stores: [], cats: [], brands: [], cur: "ر.س", pst: "" };
+  const LOADERS = { home: loadHome, products: loadProducts, orders: loadOrders, stores: loadStores, profile: loadProfile };
+
+  function show() {
+    const view = (location.hash || "#home").slice(1);
+    const v = LOADERS[view] ? view : "home";
+    document.querySelectorAll("[data-view]").forEach((s) => (s.hidden = s.dataset.view !== v));
+    window.scrollTo({ top: 0 });
+    LOADERS[v]().catch((e) => toast(e.message, "bad"));
+  }
+  window.addEventListener("hashchange", show);
+
+  async function loadMe() {
+    S.me = (await api("/api/merchant/me")).merchant;
+    document.getElementById("hello").textContent = `مرحباً ${S.me.name}`;
+    if (S.me.company_name) document.getElementById("helloSub").textContent = `${S.me.company_name} · إدارة متجرك ومنتجاتك وطلباتك`;
+  }
+  async function loadStats() {
+    S.stats = (await api("/api/merchant/dashboard")).stats;
+    S.cur = S.stats.currency_symbol || S.cur;
+    BS.setCounts?.({ pending_products: S.stats.pending_products || 0 });
+    return S.stats;
+  }
+
+  /* ---------------- نظرة عامة ---------------- */
+  async function loadHome() {
+    const k = document.getElementById("kpis");
+    k.innerHTML = `<div class="skel" style="height:110px"></div>`.repeat(6);
+    const [st] = await Promise.all([loadStats(), S.stores.length ? null : api("/api/merchant/stores").then((d) => (S.stores = d.stores || []))]);
+    document.getElementById("pendingNotice").classList.toggle("hidden", S.me?.status === "active" && S.stores.some((s) => s.status === "active"));
+    k.innerHTML = [
+      ["إجمالي المبيعات", fmt.money(st.revenue, esc(S.cur)), "banknote", "ok", "#orders"],
+      ["الطلبات", fmt.num(st.orders), "receipt", "", "#orders"],
+      ["المنتجات", fmt.num(st.products), "package", "", "#products"],
+      ["بانتظار المراجعة", fmt.num(st.pending_products), "hourglass", "warn", "#products"],
+      ["مخزون منخفض (≤5)", fmt.num(st.low_stock), "triangle-alert", "bad", "#products"],
+      ["المتاجر", fmt.num(st.stores), "store", "", "#stores"],
+    ].map(([l, v, i, t, h]) => `<a class="kpi link" href="${h}"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${v}</div></a>`).join("");
+
+    const [od, pd] = await Promise.all([api("/api/merchant/orders"), api("/api/merchant/products")]);
+    S.orders = od.orders || []; S.products = pd.products || [];
+    document.getElementById("recentOrders").innerHTML = S.orders.slice(0, 6).map((o) => `<div class="list-row"><span class="k-icon">${icon("receipt", 18)}</span><div class="grow"><b>طلب #${o.id}</b><small>${o.items.length} منتج · ${fmt.ago(o.created_at)}</small></div>${badge(o.status)}<b class="num">${fmt.money(o.subtotal, esc(S.cur))}</b></div>`).join("")
+      || BS.emptyState("لا توجد طلبات بعد", "ستظهر هنا الطلبات على منتجاتك", "inbox");
+    const att = [
+      ...S.products.filter((p) => p.approval_status === "rejected").map((p) => [p, "bad", "circle-x", `مرفوض${p.rejection_reason ? `: ${p.rejection_reason}` : ""}`]),
+      ...S.products.filter((p) => p.approval_status === "approved" && Number(p.stock_quantity || 0) <= 5).map((p) => [p, "warn", "triangle-alert", `المخزون: ${Number(p.stock_quantity || 0)}`]),
+      ...S.products.filter((p) => p.approval_status === "pending").map((p) => [p, "", "hourglass", "بانتظار المراجعة"]),
+    ].slice(0, 8);
+    document.getElementById("attention").innerHTML = att.map(([p, t, i, msg]) => `<button class="list-row" style="width:100%;text-align:right" data-edit="${p.id}"><img class="thumb sm" src="${esc(BS.img(p.image_url))}" alt="" loading="lazy"><div class="grow"><b class="truncate">${esc(p.name)}</b><small class="${t ? `tone-${t}` : "muted"}">${icon(i, 13)} ${esc(msg)}</small></div>${icon("chevron-left", 16)}</button>`).join("")
+      || BS.emptyState("كل شيء على ما يرام", "لا توجد منتجات تحتاج إجراء", "circle-check");
+  }
+
+  /* ---------------- المنتجات ---------------- */
+  async function loadProducts() {
+    const rows = document.getElementById("pRows");
+    rows.innerHTML = BS.skeletonRows(6, 5);
+    S.products = (await api("/api/merchant/products")).products || [];
+    renderProducts();
+  }
+  function renderProducts() {
+    const q = document.getElementById("pq").value.trim().toLowerCase();
+    const list = S.products.filter((p) => (!S.pst || p.approval_status === S.pst) && (!q || `${p.name} ${p.sku || ""}`.toLowerCase().includes(q)));
+    document.getElementById("pRows").innerHTML = list.length ? list.map((p) => {
+      const stock = Number(p.stock_quantity || 0);
+      return `<tr>
+      <td class="main" data-label="المنتج"><div class="cell-media"><img class="thumb" src="${esc(BS.img(p.image_url))}" alt="" loading="lazy"><div><b>${esc(p.name)}</b><div class="muted ltr" style="font-size:.78rem">${esc(p.sku || "")}</div>${p.rejection_reason && p.approval_status === "rejected" ? `<div class="tone-bad" style="font-size:.78rem">سبب الرفض: ${esc(p.rejection_reason)}</div>` : ""}</div></div></td>
+      <td data-label="السعر" class="num">${fmt.money(p.price, "ر.س")}${p.compare_price ? `<div class="muted" style="font-size:.78rem;text-decoration:line-through">${fmt.money(p.compare_price, "ر.س")}</div>` : ""}</td>
+      <td data-label="المخزون">${stock <= 0 ? `<span class="badge bad">نفد</span>` : stock <= 5 ? `<span class="badge warn">${stock}</span>` : fmt.num(stock)}</td>
+      <td data-label="المتجر">${esc(p.store_name || "—")}</td>
+      <td data-label="الحالة">${appr(p.approval_status)}</td>
+      <td class="t-actions"><div class="btn-row"><button class="btn soft xs" data-edit="${p.id}">${icon("pencil", 14)} تعديل</button><button class="btn danger-soft xs icon" data-del="${p.id}" aria-label="حذف">${icon("trash-2", 14)}</button></div></td></tr>`;
+    }).join("") : `<tr><td colspan="6">${BS.emptyState(S.products.length ? "لا توجد نتائج" : "لا توجد منتجات بعد", S.products.length ? "" : "ابدأ بإضافة أول منتج لمتجرك", "package")}</td></tr>`;
+  }
+
+  async function lookups() {
+    if (S.cats.length || S.brands.length) return;
+    const [c, b, st] = await Promise.all([
+      fetch("/api/categories").then((r) => r.json()).catch(() => []),
+      fetch("/api/brands").then((r) => r.json()).catch(() => []),
+      S.stores.length ? null : api("/api/merchant/stores").then((d) => (S.stores = d.stores || [])),
+    ]);
+    S.cats = Array.isArray(c) ? c : c.categories || [];
+    S.brands = Array.isArray(b) ? b : b.brands || [];
+  }
+
+  async function openProduct(p = null) {
+    try { await lookups(); } catch {}
+    const v = p || {};
+    const opt = (list, cur) => `<option value="">—</option>${list.map((x) => `<option value="${x.id}" ${String(cur) === String(x.id) ? "selected" : ""}>${esc(x.name)}</option>`).join("")}`;
+    const m = BS.modal({
+      title: p ? `تعديل: ${p.name}` : "منتج جديد", icon: "package", size: "wide",
+      body: `${p && p.approval_status === "approved" ? `<div class="notice" style="margin-bottom:14px">${icon("info", 18)}<span>تعديل الاسم أو السعر أو الصورة قد يعيد المنتج للمراجعة.</span></div>` : ""}
+        <form class="form" id="pf">
+          <div class="field full"><label>اسم المنتج <span class="req">*</span></label><input class="input" name="name" value="${esc(v.name || "")}"></div>
+          <div class="field"><label>السعر (ر.س) <span class="req">*</span></label><input class="input ltr" type="number" step="0.01" min="0" name="price" value="${esc(v.price ?? "")}"></div>
+          <div class="field"><label>السعر قبل الخصم</label><input class="input ltr" type="number" step="0.01" min="0" name="compare_price" value="${esc(v.compare_price ?? "")}"></div>
+          <div class="field"><label>سعر التكلفة</label><input class="input ltr" type="number" step="0.01" min="0" name="cost_price" value="${esc(v.cost_price ?? "")}"></div>
+          <div class="field"><label>الكمية في المخزون</label><input class="input ltr" type="number" min="0" name="stock_quantity" value="${esc(v.stock_quantity ?? 0)}"></div>
+          <div class="field"><label>SKU</label><input class="input ltr" name="sku" value="${esc(v.sku || "")}"></div>
+          <div class="field"><label>المتجر</label><select class="select" name="store_id">${S.stores.map((s) => `<option value="${s.id}" ${String(v.store_id) === String(s.id) ? "selected" : ""} ${s.status !== "active" ? "disabled" : ""}>${esc(s.name)}${s.status !== "active" ? " (غير مفعل)" : ""}</option>`).join("")}</select></div>
+          <div class="field"><label>القسم</label><select class="select" name="category_id">${opt(S.cats, v.category_id)}</select></div>
+          <div class="field"><label>العلامة التجارية</label><select class="select" name="brand_id">${opt(S.brands, v.brand_id)}</select></div>
+          <div class="field"><label>المقاسات</label><input class="input" name="sizes" value="${esc(v.sizes || "")}" placeholder="S, M, L"><div class="hint">افصل بين القيم بفاصلة</div></div>
+          <div class="field"><label>الألوان</label><input class="input" name="color" value="${esc(v.color || "")}" placeholder="أسود, أبيض"></div>
+          <div class="field full"><label>الوصف</label><textarea class="textarea" name="description">${esc(v.description || "")}</textarea></div>
+          <div class="field full"><label>صورة المنتج</label><div id="dz"></div></div>
+        </form>`,
+      actions: [{ label: p ? "حفظ التعديلات" : "إرسال للمراجعة", icon: "save", onClick: async (mm, btn) => {
+        const f = mm.body.querySelector("#pf");
+        if (!f.name.value.trim() || f.price.value === "") { toast("الاسم والسعر مطلوبان", "warn"); return false; }
+        const fd = new FormData();
+        ["name", "price", "compare_price", "cost_price", "stock_quantity", "sku", "store_id", "category_id", "brand_id", "sizes", "color", "description"].forEach((k) => fd.append(k, f[k].value.trim()));
+        const file = dz.file(); if (file) fd.append("image_file", file);
+        BS.busy(btn, true);
+        try {
+          const r = await api(p ? `/api/merchant/products/${p.id}` : "/api/merchant/products", { method: p ? "PUT" : "POST", form: fd });
+          toast(r.message || "تم الحفظ", "ok");
+          refreshAfterChange();
+        } catch (err) { toast(err.message, "bad"); BS.busy(btn, false); return false; }
+      } }, { label: "إلغاء", kind: "ghost" }],
+    });
+    const dz = BS.dropzone(m.body.querySelector("#dz"), v.image_url ? BS.img(v.image_url) : null);
+  }
+  function refreshAfterChange() {
+    const view = (location.hash || "#home").slice(1);
+    if (view === "products") loadProducts().catch(() => {});
+    else if (view === "home") loadHome().catch(() => {});
+    else loadStats().catch(() => {});
+  }
+
+  document.addEventListener("click", async (e) => {
+    if (e.target.closest("[data-new]")) return openProduct();
+    const edit = e.target.closest("[data-edit]")?.dataset.edit;
+    if (edit) return openProduct(S.products.find((p) => String(p.id) === edit));
+    const del = e.target.closest("[data-del]")?.dataset.del;
+    if (del && (await BS.confirm({ title: "حذف المنتج", message: "سيتم حذف المنتج نهائياً من متجرك.", okLabel: "حذف", danger: true }))) {
+      try { await api(`/api/merchant/products/${del}`, { method: "DELETE" }); toast("تم الحذف", "ok"); refreshAfterChange(); } catch (err) { toast(err.message, "bad"); }
+    }
+  });
+  document.getElementById("pq").addEventListener("input", BS.debounce(renderProducts, 200));
+  document.querySelectorAll("#pSt button").forEach((b) => b.addEventListener("click", () => { S.pst = b.dataset.s; document.querySelectorAll("#pSt button").forEach((x) => x.classList.toggle("active", x === b)); renderProducts(); }));
+
+  /* ---------------- الطلبات ---------------- */
+  async function loadOrders() {
+    const box = document.getElementById("oList");
+    box.innerHTML = `<div class="skel" style="height:140px"></div>`.repeat(3);
+    const d = await api("/api/merchant/orders");
+    S.orders = d.orders || []; S.cur = d.currency_symbol || S.cur;
+    const total = S.orders.reduce((a, o) => a + (o.subtotal || 0), 0);
+    const units = S.orders.reduce((a, o) => a + o.items.reduce((x, i) => x + Number(i.quantity || 0), 0), 0);
+    const open = S.orders.filter((o) => ["pending", "processing", "shipped"].includes(o.status)).length;
+    document.getElementById("oKpis").innerHTML = [["قيمة منتجاتك المطلوبة", fmt.money(total, esc(S.cur)), "banknote", "ok"], ["القطع المباعة", fmt.num(units), "shopping-bag", ""], ["طلبات قيد التنفيذ", fmt.num(open), "truck", "warn"]]
+      .map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${v}</div></div>`).join("");
+    box.innerHTML = S.orders.length ? S.orders.map((o) => `<section class="card">
+      <div class="card-h"><div><h3>طلب #${o.id}</h3><p>${fmt.datetime(o.created_at)} · ${o.shipping_type === "pickup" ? "استلام" : "توصيل"}${o.delivery_time ? ` · التسليم: ${esc(o.delivery_time)}` : ""}</p></div>${badge(o.status)}</div>
+      <div class="list">${o.items.map((i) => `<div class="list-row" style="padding:8px 0"><img class="thumb sm" src="${esc(BS.img(i.image))}" alt="" loading="lazy"><div class="grow"><b class="truncate">${esc(i.name)}</b><small>الكمية: ${fmt.num(i.quantity)} × ${fmt.money(i.price)}</small></div><b class="num">${fmt.money(i.price * i.quantity)}</b></div>`).join("")}</div>
+      <div style="display:flex;justify-content:space-between;padding-top:12px;border-top:1px solid var(--line);margin-top:6px"><span class="muted">إجمالي منتجاتك</span><b>${fmt.money(o.subtotal, esc(S.cur))}</b></div>
+    </section>`).join("") : `<div class="card">${BS.emptyState("لا توجد طلبات على منتجاتك بعد", "", "inbox")}</div>`;
+  }
+
+  /* ---------------- المتاجر ---------------- */
+  async function loadStores() {
+    const box = document.getElementById("sList");
+    box.innerHTML = `<div class="skel span-12" style="height:220px"></div>`;
+    const [stores, offices] = await Promise.all([
+      api("/api/merchant/stores").then((d) => d.stores || []),
+      api("/api/delivery/offices").then((d) => d.offices || []).catch(() => []),
+    ]);
+    S.stores = stores;
+    const officeSelect = (s) => `<option value="">— اختر المكتب —</option>` + offices.map((o) =>
+      `<option value="${o.id}" ${String(s.office_id) === String(o.id) ? "selected" : ""}>${esc(o.name)} · ${o.scope === "external" ? `خارج اليمن${o.country ? " (" + esc(o.country) + ")" : ""}` : `داخل اليمن${o.city ? " - " + esc(o.city) : ""}`}</option>`).join("");
+    const missing = S.stores.filter((s) => s.latitude == null || !s.office_id).length;
+    box.innerHTML = (missing ? `<div class="notice warn span-12"><span class="ic">${icon("triangle-alert", 18)}</span><div>حدّد موقع متجرك على الخريطة واختر مكتب الشحن التابع له، فهما مطلوبان لحساب رسوم التوصيل للعملاء.</div></div>` : "") + (S.stores.length ? S.stores.map((s) => `<section class="card span-6">
+      <div class="card-h"><div class="cell-media"><img class="thumb" src="${esc(BS.img(s.logo))}" alt="" loading="lazy"><div><h3>${esc(s.name)}</h3><p>${fmt.num(s.products_count || 0)} منتج</p></div></div>${badge(s.status)}</div>
+      <form class="form" data-store="${s.id}">
+        <div class="field"><label>اسم المتجر <span class="req">*</span></label><input class="input" name="name" value="${esc(s.name)}"></div>
+        <div class="field"><label>الهاتف</label><input class="input ltr" name="phone" value="${esc(s.phone || "")}"></div>
+        <div class="field"><label>الموقع الإلكتروني</label><input class="input ltr" name="domain" value="${esc(s.domain || "")}" placeholder="example.com"></div>
+        <div class="field"><label>العنوان</label><input class="input" name="address" value="${esc(s.address || "")}"></div>
+        <div class="field full"><label>مكتب الشحن <span class="req">*</span></label><select class="select" name="office_id">${officeSelect(s)}</select>
+          <div class="hint">اختر المكتب الأقرب لمتجرك. إن كان متجرك خارج اليمن فاختر مكتب بلدك.</div></div>
+        <div class="field full"><label>موقع المتجر على الخريطة <span class="req">*</span></label><div class="mp" data-lat="${esc(s.latitude ?? "")}" data-lng="${esc(s.longitude ?? "")}"></div></div>
+        <div class="field full"><label>الشعار</label><div class="dz" data-logo="${esc(s.logo || "")}"></div></div>
+        <div class="field full"><button class="btn" type="submit" data-i="save">حفظ المتجر</button></div>
+      </form></section>`).join("") : `<div class="card span-12">${BS.emptyState("لا يوجد متجر مرتبط بحسابك", "تواصل مع الإدارة", "store")}</div>`);
+    BS.hydrateIcons(box);
+    box.querySelectorAll("form[data-store]").forEach((f) => {
+      const el = f.querySelector(".dz");
+      const dz = BS.dropzone(el, el.dataset.logo ? BS.img(el.dataset.logo) : null);
+      const mpEl = f.querySelector(".mp");
+      let picker = null;
+      BSMap.picker(mpEl, { lat: mpEl.dataset.lat, lng: mpEl.dataset.lng, height: 240 }).then((p) => (picker = p));
+      f.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!f.name.value.trim()) return toast("اسم المتجر مطلوب", "warn");
+        const loc = picker && picker.get();
+        if (!f.office_id.value) return toast("اختر مكتب الشحن", "warn");
+        if (!loc) return toast("حدد موقع المتجر على الخريطة", "warn");
+        const fd = new FormData();
+        ["name", "phone", "domain", "address", "office_id"].forEach((k) => fd.append(k, f[k].value.trim()));
+        fd.append("latitude", loc.lat);
+        fd.append("longitude", loc.lng);
+        const file = dz.file(); if (file) fd.append("logo", file);
+        const btn = f.querySelector("[type=submit]"); BS.busy(btn, true);
+        try { await api(`/api/merchant/stores/${f.dataset.store}`, { method: "PUT", form: fd }); toast("تم حفظ المتجر", "ok"); loadStores(); } catch (err) { toast(err.message, "bad"); BS.busy(btn, false); }
+      });
+    });
+  }
+
+  /* ---------------- الحساب ---------------- */
+  async function loadProfile() {
+    await loadMe();
+    const m = S.me, f = document.getElementById("meForm");
+    document.getElementById("av").textContent = (m.name || "?").trim()[0];
+    document.getElementById("mName").textContent = m.name;
+    document.getElementById("mContact").textContent = m.email || m.phone || "";
+    document.getElementById("mStatus").innerHTML = badge(m.status || "active");
+    f.name.value = m.name || ""; f.company_name.value = m.company_name || ""; f.bank_details.value = "";
+    document.getElementById("bankHint").innerHTML = `${icon("lock", 13)} ${m.has_bank_details ? `الحساب الحالي: <span class="ltr">${esc(m.bank_details)}</span> — ` : ""}يُحفظ مشفراً (AES-256) ولا يظهر كاملاً لأي شخص.`;
+  }
+  document.getElementById("meForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget, btn = f.querySelector("[type=submit]");
+    if (!f.name.value.trim()) return toast("الاسم مطلوب", "warn");
+    const body = { name: f.name.value.trim(), company_name: f.company_name.value.trim() };
+    if (f.bank_details.value.trim()) body.bank_details = f.bank_details.value.trim();
+    BS.busy(btn, true);
+    try { await api("/api/merchant/me", { method: "PUT", body }); toast("تم الحفظ", "ok"); loadProfile(); } catch (err) { toast(err.message, "bad"); }
+    BS.busy(btn, false);
+  });
+  document.getElementById("pwForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget, btn = f.querySelector("[type=submit]");
+    if (f.next.value !== f.confirm.value) return toast("كلمتا المرور غير متطابقتين", "warn");
+    BS.busy(btn, true);
+    try { await api("/api/auth/change-password", { method: "POST", body: { current_password: f.current.value, new_password: f.next.value } }); f.reset(); toast("تم تغيير كلمة المرور", "ok"); } catch (err) { toast(err.message, "bad"); }
+    BS.busy(btn, false);
+  });
+  const syncTheme = () => document.querySelectorAll("#theme button").forEach((b) => b.classList.toggle("active", b.dataset.t === BS.theme.get()));
+  document.getElementById("theme").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) { BS.theme.set(b.dataset.t); syncTheme(); } });
+  syncTheme();
+
+  await loadMe().catch((e) => toast(e.message, "bad"));
+  show();
+});
+</script>
+</body>
+</html>

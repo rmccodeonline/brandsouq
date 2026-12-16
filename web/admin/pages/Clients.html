@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>العملاء · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="clients" data-title="العملاء">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>العملاء</h2><p>حسابات عملاء التطبيق، طلباتهم ومحافظهم وسلاتهم</p></div>
+    <div class="page-actions">
+      <button class="btn ghost" id="exportBtn" data-i="download">تصدير</button>
+      <button class="btn" id="addBtn" data-i="user-plus">عميل جديد</button>
+    </div>
+  </div>
+  <section class="kpis" id="stats"></section>
+  <section class="card flush">
+    <div style="padding:16px 16px 0"><div class="toolbar">
+      <div class="search grow"><span data-i="search"></span><input class="input" id="q" placeholder="بحث بالاسم، الهاتف أو البريد…"></div>
+      <select class="select" id="fBuy" style="width:auto"><option value="">الكل</option><option value="buyers">لديهم طلبات</option><option value="none">بدون طلبات</option></select>
+      <select class="select" id="sort" style="width:auto"><option value="new">الأحدث</option><option value="orders">الأكثر طلبات</option><option value="name">الاسم</option></select>
+    </div></div>
+    <div class="table-wrap"><table class="table responsive">
+      <thead><tr><th>العميل</th><th>التواصل</th><th>الطلبات</th><th>تاريخ التسجيل</th><th></th></tr></thead>
+      <tbody id="rows"></tbody></table></div>
+    <div class="muted" style="padding:12px 16px" id="countLine"></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, img, toast, badge } = BS;
+  const canManage = BS.can("clients.manage");
+  if (!canManage) document.getElementById("addBtn").remove();
+  let items = [];
+  const rows = document.getElementById("rows");
+  const initials = (n) => String(n || "?").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("");
+
+  async function load() {
+    rows.innerHTML = BS.skeletonRows(5, 6);
+    try { items = await api("/api/clients"); render(); }
+    catch (e) { rows.innerHTML = `<tr><td colspan="5">${BS.emptyState(e.message)}</td></tr>`; }
+  }
+  function filtered() {
+    const q = document.getElementById("q").value.trim().toLowerCase();
+    const b = document.getElementById("fBuy").value, sort = document.getElementById("sort").value;
+    let r = items.filter((c) => (!q || `${c.name} ${c.phone || ""} ${c.email || ""}`.toLowerCase().includes(q)) && (!b || (b === "buyers" ? c.orders_count > 0 : !c.orders_count)));
+    if (sort === "orders") r = [...r].sort((a, z) => z.orders_count - a.orders_count);
+    if (sort === "name") r = [...r].sort((a, z) => a.name.localeCompare(z.name, "ar"));
+    return r;
+  }
+  function render() {
+    const week = Date.now() - 7 * 86400000;
+    document.getElementById("stats").innerHTML = [
+      ["كل العملاء", fmt.num(items.length), "users", ""],
+      ["جدد هذا الأسبوع", fmt.num(items.filter((c) => (fmt.parseDate(c.created_at)?.getTime() || 0) > week).length), "user-plus", "ok"],
+      ["لديهم طلبات", fmt.num(items.filter((c) => c.orders_count > 0).length), "shopping-bag", ""],
+      ["بدون طلبات", fmt.num(items.filter((c) => !c.orders_count).length), "user-round", "warn"],
+    ].map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${v}</div></div>`).join("");
+    const list = filtered();
+    document.getElementById("countLine").textContent = `${fmt.num(list.length)} عميل`;
+    rows.innerHTML = list.length ? list.map((c) => `<tr>
+      <td class="main" data-label="العميل"><div class="cell-main">${c.background ? `<img class="thumb sm" src="${esc(img(c.background))}" alt="" style="border-radius:12px">` : `<span class="avatar">${esc(initials(c.name))}</span>`}<div><b>${esc(c.name)}</b><small>#${c.id}</small></div></div></td>
+      <td data-label="التواصل"><div class="ltr">${esc(c.phone || "—")}</div><div class="muted ltr" style="font-size:.8rem">${esc(c.email || "")}</div></td>
+      <td data-label="الطلبات"><span class="badge ${c.orders_count ? "accent" : ""} plain">${fmt.num(c.orders_count)}</span></td>
+      <td data-label="التسجيل">${fmt.date(c.created_at)}</td>
+      <td class="t-actions"><div class="btn-row">
+        <button class="btn soft xs" data-view="${c.id}">${icon("eye", 14)} عرض</button>
+        ${canManage ? `<button class="btn ghost xs icon" data-edit="${c.id}" title="تعديل">${icon("pencil", 14)}</button><button class="btn danger-soft xs icon" data-del="${c.id}" title="حذف">${icon("trash-2", 14)}</button>` : ""}
+      </div></td></tr>`).join("") : `<tr><td colspan="5">${BS.emptyState("لا يوجد عملاء مطابقون", "", "users")}</td></tr>`;
+  }
+
+  function openForm(c = null) {
+    const m = BS.modal({
+      title: c ? `تعديل: ${c.name}` : "عميل جديد", icon: "user-round",
+      body: `<form class="form" id="f">
+        <div class="field full"><label>الاسم <span class="req">*</span></label><input class="input" name="name" value="${esc(c?.name || "")}"></div>
+        <div class="field"><label>الهاتف</label><input class="input ltr" name="phone" value="${esc(c?.phone || "")}"></div>
+        <div class="field"><label>البريد الإلكتروني</label><input class="input ltr" type="email" name="email" value="${esc(c?.email || "")}"></div>
+        ${c ? `<div class="field full"><label>العنوان</label><input class="input" name="address" value="${esc(c?.address || "")}"></div>` : ""}
+        <div class="field full"><label>${c ? "كلمة مرور جديدة (اختياري)" : "كلمة المرور <span class=req>*</span>"}</label><input class="input" type="password" name="password" autocomplete="new-password"><div class="hint">6 أحرف على الأقل</div></div>
+        ${c ? `<div class="field full"><label>الصورة</label><div id="dz"></div></div>` : ""}
+      </form>`,
+      actions: [{ label: "حفظ", icon: "save", onClick: async (mm, btn) => {
+        const f = mm.body.querySelector("#f");
+        if (!f.name.value.trim()) { toast("الاسم مطلوب", "warn"); return false; }
+        BS.busy(btn, true);
+        if (c) {
+          const fd = new FormData();
+          ["name", "phone", "email", "address", "password"].forEach((k) => f[k] && f[k].value.trim() && fd.append(k, f[k].value.trim()));
+          if (!f.phone.value.trim()) fd.append("phone", "");
+          if (!f.email.value.trim()) fd.append("email", "");
+          if (dz && dz.file()) fd.append("background", dz.file());
+          await api(`/api/clients/${c.id}`, { method: "PUT", form: fd });
+        } else {
+          if (!f.password.value) { BS.busy(btn, false); toast("كلمة المرور مطلوبة", "warn"); return false; }
+          await api("/api/clients/register", { method: "POST", body: { name: f.name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), password: f.password.value } });
+        }
+        toast("تم الحفظ", "ok");
+        load();
+      } }, { label: "إلغاء", kind: "ghost" }],
+    });
+    const dzEl = m.body.querySelector("#dz");
+    const dz = dzEl ? BS.dropzone(dzEl, c?.background || null) : null;
+  }
+
+  async function view(c) {
+    const d = BS.drawer({ title: c.name, body: `
+      <div class="cell-main" style="margin-bottom:16px"><span class="avatar" style="width:54px;height:54px;font-size:1.2rem">${esc(initials(c.name))}</span>
+        <div><b style="font-size:1.1rem">${esc(c.name)}</b><small class="ltr">${esc(c.phone || "")} ${c.email ? "· " + esc(c.email) : ""}</small></div></div>
+      <div class="tabs" id="vt"><button class="active" data-t="orders">الطلبات</button>${BS.can("wallet.view") ? `<button data-t="wallet">المحفظة</button>` : ""}${BS.can("carts.view") ? `<button data-t="cart">السلة</button>` : ""}<button data-t="info">البيانات</button></div>
+      <div id="vb"><div class="skel" style="height:160px"></div></div>` });
+    const vb = d.body.querySelector("#vb");
+    async function tab(t) {
+      d.body.querySelectorAll("#vt button").forEach((b) => b.classList.toggle("active", b.dataset.t === t));
+      vb.innerHTML = `<div class="skel" style="height:160px"></div>`;
+      try {
+        if (t === "orders") {
+          const os = await api(`/api/orders?client_id=${c.id}`);
+          vb.innerHTML = os.length ? `<div class="list">${os.map((o) => `<a class="list-row" href="/admin/pages/orders.html?open=${o.id}"><div class="grow"><b>#${o.id}</b><small>${fmt.datetime(o.created_at)}</small></div><b class="num">${fmt.money(o.total, esc(o.currency_symbol))}</b>${badge(o.status)}</a>`).join("")}</div>` : BS.emptyState("لا توجد طلبات", "", "receipt");
+        }
+        if (t === "wallet") {
+          const w = await api(`/api/client/wallet?client_id=${c.id}`);
+          vb.innerHTML = `<div class="kpi" style="margin-bottom:12px"><div class="k-label">الرصيد الحالي</div><div class="k-value">${fmt.num(w.wallet.balance)}</div></div>
+            <div class="list">${w.transactions.map((x) => `<div class="list-row"><div class="grow"><b>${({ deposit: "إيداع", refund: "استرداد", payment: "دفع", withdraw: "سحب" })[x.type] || esc(x.type)}</b><small>${fmt.datetime(x.created_at)}</small></div><b class="num" style="color:${["deposit", "refund"].includes(x.type) ? "var(--ok)" : "var(--bad)"}">${["deposit", "refund"].includes(x.type) ? "+" : "−"}${fmt.num(x.amount)}</b></div>`).join("") || `<p class="muted">لا توجد حركات</p>`}</div>`;
+        }
+        if (t === "cart") {
+          const cart = await api(`/api/admin/cart/${c.id}`);
+          vb.innerHTML = cart.items.length ? `<div class="list">${cart.items.map((i) => `<div class="list-row"><img class="thumb sm" src="${esc(img(i.image_url))}" alt=""><div class="grow"><b class="truncate">${esc(i.product_name)}</b><small>×${fmt.num(i.quantity)} ${i.size ? "· " + esc(i.size) : ""} ${i.color ? "· " + esc(i.color) : ""}</small></div><b class="num">${fmt.money(i.subtotal, esc(i.currency_symbol))}</b></div>`).join("")}</div><div style="display:flex;justify-content:space-between;margin-top:10px"><b>الإجمالي</b><b>${fmt.money(cart.total_amount, esc(cart.currency_symbol))}</b></div>` : BS.emptyState("السلة فارغة", "", "shopping-cart");
+        }
+        if (t === "info") vb.innerHTML = `<dl class="kv"><dt>المعرف</dt><dd>#${c.id}</dd><dt>الهاتف</dt><dd class="ltr">${esc(c.phone || "—")}</dd><dt>البريد</dt><dd class="ltr">${esc(c.email || "—")}</dd><dt>العنوان</dt><dd>${esc(c.address || "—")}</dd><dt>التسجيل</dt><dd>${fmt.datetime(c.created_at)}</dd><dt>الطلبات</dt><dd>${fmt.num(c.orders_count)}</dd></dl>`;
+      } catch (e) { vb.innerHTML = BS.emptyState(e.message); }
+    }
+    d.body.querySelector("#vt").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) tab(b.dataset.t); });
+    tab("orders");
+  }
+
+  rows.addEventListener("click", async (e) => {
+    const g = (a) => e.target.closest(`[data-${a}]`)?.dataset[a];
+    const find = (id) => items.find((c) => String(c.id) === id);
+    if (g("view")) view(find(g("view")));
+    if (g("edit")) openForm(find(g("edit")));
+    if (g("del")) {
+      const c = find(g("del"));
+      if (await BS.confirm({ title: "حذف العميل", message: `حذف حساب "${c.name}" نهائياً؟`, okLabel: "حذف", danger: true })) {
+        try { await api(`/api/clients/${c.id}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+      }
+    }
+  });
+  ["q"].forEach((id) => document.getElementById(id).addEventListener("input", BS.debounce(render, 200)));
+  ["fBuy", "sort"].forEach((id) => document.getElementById(id).addEventListener("change", render));
+  document.getElementById("addBtn")?.addEventListener("click", () => openForm());
+  document.getElementById("exportBtn").addEventListener("click", () => BS.exportCsv("clients.csv", filtered().map((c) => ({ المعرف: c.id, الاسم: c.name, الهاتف: c.phone || "", البريد: c.email || "", الطلبات: c.orders_count, التسجيل: c.created_at }))));
+  load();
+});
+</script>
+</body>
+</html>

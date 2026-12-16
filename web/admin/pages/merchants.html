@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>التجار والاعتماد · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="merchants" data-title="التجار والاعتماد">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>التجار واعتماد المنتجات</h2><p>فعّل حسابات التجار (الموردين)، وراجع منتجاتهم قبل ظهورها في التطبيق</p></div>
+  </div>
+  <div class="tabs" id="tabs">
+    <button data-t="products" class="active">منتجات للمراجعة <span class="count hidden" id="nP"></span></button>
+    <button data-t="pending">طلبات تسجيل التجار <span class="count hidden" id="nM"></span></button>
+    <button data-t="all">كل التجار</button>
+  </div>
+  <section class="card flush"><div id="view"></div></section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, img, toast, badge } = BS;
+  let tab = BS.param("tab") || "products", merchants = [], products = [];
+  const view = document.getElementById("view");
+
+  async function load() {
+    try {
+      const [m, p] = await Promise.all([api("/api/admin/merchants"), api("/api/admin/products/pending")]);
+      merchants = m.merchants; products = p.products;
+      const pc = products.filter((x) => x.approval_status === "pending").length, mc = merchants.filter((x) => x.status === "pending").length;
+      const set = (id, n) => { const el = document.getElementById(id); el.textContent = n; el.classList.toggle("hidden", !n); };
+      set("nP", pc); set("nM", mc);
+      render();
+    } catch (e) { view.innerHTML = BS.emptyState(e.message); }
+  }
+  function render() {
+    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.t === tab));
+    if (tab === "products") {
+      view.innerHTML = products.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>المنتج</th><th>التاجر / المتجر</th><th>السعر</th><th>المخزون</th><th>الحالة</th><th>أُرسل</th><th></th></tr></thead><tbody>
+        ${products.map((p) => `<tr>
+          <td class="main" data-label="المنتج"><div class="cell-main"><img class="thumb" src="${esc(img(p.image_url))}" alt=""><div><b>${esc(p.name)}</b><small class="ltr">${esc(p.sku || "")}</small>${p.rejection_reason ? `<small style="color:var(--bad)">سبب الرفض: ${esc(p.rejection_reason)}</small>` : ""}</div></div></td>
+          <td data-label="التاجر">${esc(p.merchant_name || "—")}<div class="muted" style="font-size:.78rem">${esc(p.store_name || "")}</div></td>
+          <td data-label="السعر" class="num">${fmt.money(p.price, "ر.س")}</td>
+          <td data-label="المخزون" class="num">${fmt.num(p.stock_quantity)}</td>
+          <td data-label="الحالة">${badge(p.approval_status, p.approval_status === "pending" ? "بانتظار المراجعة" : null)}</td>
+          <td data-label="أُرسل">${fmt.ago(p.created_at)}</td>
+          <td class="t-actions"><div class="btn-row"><button class="btn ok xs" data-approve="${p.id}">${icon("check", 14)} اعتماد ونشر</button>
+            ${p.approval_status === "pending" ? `<button class="btn danger-soft xs" data-reject="${p.id}">${icon("x", 14)} رفض</button>` : ""}
+            <a class="btn ghost xs icon" href="/admin/products/index.html?edit=${p.id}&status=pending" title="فتح">${icon("external-link", 14)}</a></div></td></tr>`).join("")}
+        </tbody></table></div>` : BS.emptyState("لا توجد منتجات بانتظار المراجعة", "كل منتجات التجار تمت مراجعتها 🎉", "circle-check");
+      return;
+    }
+    const list = tab === "pending" ? merchants.filter((m) => m.status === "pending") : merchants;
+    view.innerHTML = list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>التاجر</th><th>التواصل</th><th>المتاجر</th><th>المنتجات</th><th>الحالة</th><th>الدخول</th><th></th></tr></thead><tbody>
+      ${list.map((m) => `<tr>
+        <td class="main" data-label="التاجر"><div class="cell-main"><span class="avatar">${esc((m.name || "?")[0])}</span><div><b>${esc(m.name)}</b><small>${esc(m.company_name || "")}</small></div></div></td>
+        <td data-label="التواصل"><div class="ltr">${esc(m.email || "—")}</div><div class="muted ltr" style="font-size:.8rem">${esc(m.phone || "")}</div></td>
+        <td data-label="المتاجر" class="num">${fmt.num(m.stores_count)}</td>
+        <td data-label="المنتجات">${fmt.num(m.products_count)} ${m.pending_products ? `<span class="badge warn plain">${m.pending_products} للمراجعة</span>` : ""}</td>
+        <td data-label="الحالة">${badge(m.status)}</td>
+        <td data-label="الدخول">${m.has_login ? `<span class="badge ok plain">${fmt.ago(m.last_login_at) === "—" ? "مفعّل" : fmt.ago(m.last_login_at)}</span>` : `<span class="badge plain">بدون كلمة مرور</span>`}</td>
+        <td class="t-actions"><div class="btn-row">
+          ${m.status !== "active" ? `<button class="btn ok xs" data-st="active" data-id="${m.id}">${icon("check", 14)} ${m.status === "pending" ? "اعتماد" : "تفعيل"}</button>` : `<button class="btn ghost xs" data-st="suspended" data-id="${m.id}">${icon("ban", 14)} إيقاف</button>`}
+          ${m.status === "pending" ? `<button class="btn danger-soft xs" data-st="rejected" data-id="${m.id}">رفض</button>` : ""}
+          <button class="btn soft xs" data-detail="${m.id}">${icon("eye", 14)} التفاصيل</button></div></td></tr>`).join("")}
+      </tbody></table></div>` : BS.emptyState(tab === "pending" ? "لا توجد طلبات تسجيل جديدة" : "لا يوجد تجار", "", "store");
+  }
+
+  async function detail(id) {
+    const d = BS.drawer({ title: "التاجر", body: `<div class="skel" style="height:200px"></div>` });
+    try {
+      const { merchant: m } = await api(`/api/admin/merchants/${id}`);
+      d.el.querySelector("h3").textContent = m.name;
+      d.body.innerHTML = `
+        <div class="btn-row" style="margin-bottom:14px">${badge(m.status)}${m.last_login_at ? `<span class="chip">${icon("clock", 14)} آخر دخول ${fmt.ago(m.last_login_at)}</span>` : ""}</div>
+        <dl class="kv"><dt>البريد</dt><dd class="ltr">${esc(m.email || "—")}</dd><dt>الهاتف</dt><dd class="ltr">${esc(m.phone || "—")}</dd>
+          <dt>الشركة</dt><dd>${esc(m.company_name || "—")}</dd><dt>التسجيل</dt><dd>${fmt.date(m.created_at)}</dd>
+          <dt>الحساب البنكي</dt><dd class="ltr">${esc(m.bank_details || "غير مضاف")} <span class="badge plain" title="مشفّر في قاعدة البيانات">${icon("lock", 12)} مشفّر</span></dd></dl>
+        <hr class="divider"><h4 style="margin-bottom:8px">المتاجر</h4>
+        <div class="list">${(m.stores || []).map((s) => `<a class="list-row" href="/admin/products/index.html?store=${s.id}"><img class="thumb sm" src="${esc(img(s.logo))}" alt=""><div class="grow"><b>${esc(s.name)}</b><small>${esc(s.phone || "")}</small></div>${badge(s.status)}</a>`).join("") || `<p class="muted">لا يوجد</p>`}</div>
+        <hr class="divider"><h4 style="margin-bottom:10px">حساب الدخول</h4>
+        <form class="form" id="pf" style="grid-template-columns:1fr">
+          <div class="field"><label>كلمة مرور جديدة للتاجر</label><input class="input" name="password" autocomplete="new-password" placeholder="8 أحرف على الأقل بحروف وأرقام"><div class="hint">يدخل التاجر من صفحة الدخول ببريده أو هاتفه. سيتم إنهاء جلساته الحالية.</div></div>
+          <div class="field"><label>تحديث الحساب البنكي (IBAN)</label><input class="input ltr" name="bank_details" placeholder="اتركه فارغاً لعدم التغيير"></div>
+          <button class="btn" type="submit">${icon("save", 16)} حفظ</button></form>`;
+      d.body.querySelector("#pf").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const f = e.target, body = {};
+        if (f.password.value.trim()) body.password = f.password.value.trim();
+        if (f.bank_details.value.trim()) body.bank_details = f.bank_details.value.trim();
+        if (!Object.keys(body).length) return toast("لا توجد تغييرات", "warn");
+        try { await api(`/api/admin/merchants/${id}/account`, { method: "PUT", body }); toast("تم الحفظ", "ok"); d.close(); load(); } catch (err) { toast(err.message, "bad"); }
+      });
+    } catch (e) { d.body.innerHTML = BS.emptyState(e.message); }
+  }
+
+  view.addEventListener("click", async (e) => {
+    const g = (a) => e.target.closest(`[data-${a}]`);
+    if (g("approve")) {
+      try { await api(`/api/admin/products/${g("approve").dataset.approve}/review`, { method: "PUT", body: { approve: true } }); toast("تم اعتماد المنتج ونشره", "ok"); load(); BS.refreshCounts?.(); } catch (err) { toast(err.message, "bad"); }
+    }
+    if (g("reject")) {
+      const reason = await BS.prompt({ title: "رفض المنتج", label: "سبب الرفض (يظهر للتاجر)", required: true, okLabel: "رفض" });
+      if (reason === null) return;
+      try { await api(`/api/admin/products/${g("reject").dataset.reject}/review`, { method: "PUT", body: { approve: false, reason } }); toast("تم رفض المنتج", "ok"); load(); BS.refreshCounts?.(); } catch (err) { toast(err.message, "bad"); }
+    }
+    if (g("st")) {
+      const b = g("st"), st = b.dataset.st;
+      if (st !== "active" && !(await BS.confirm({ title: "تأكيد", message: st === "rejected" ? "رفض طلب تسجيل هذا التاجر؟" : "إيقاف التاجر وإنهاء جلساته فوراً؟", okLabel: "تأكيد", danger: true }))) return;
+      try { await api(`/api/admin/merchants/${b.dataset.id}/account`, { method: "PUT", body: { status: st } }); toast("تم تحديث حالة التاجر", "ok"); load(); BS.refreshCounts?.(); } catch (err) { toast(err.message, "bad"); }
+    }
+    if (g("detail")) detail(g("detail").dataset.detail);
+  });
+  document.getElementById("tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) { tab = b.dataset.t; history.replaceState(null, "", `?tab=${tab}`); render(); } });
+  view.innerHTML = `<div style="padding:16px"><div class="skel" style="height:200px"></div></div>`;
+  load();
+});
+</script>
+</body>
+</html>

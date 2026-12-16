@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>لوحة التحكم · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="dashboard" data-title="لوحة التحكم">
+<div id="page" hidden>
+  <div class="page-head">
+    <div>
+      <h2 id="hello">مرحباً 👋</h2>
+      <p id="today"></p>
+    </div>
+    <div class="page-actions">
+      <a class="btn ghost" href="/admin/pages/analytics.html" data-perm="dashboard.view"><span data-i="chart-pie"></span> التحليلات الكاملة</a>
+      <a class="btn" href="/admin/products/index.html?new=1" data-perm="products.manage"><span data-i="plus"></span> منتج جديد</a>
+    </div>
+  </div>
+
+  <section class="kpis cols-3" id="kpis">
+    <div class="kpi"><div class="skel" style="height:70px"></div></div>
+    <div class="kpi"><div class="skel" style="height:70px"></div></div>
+    <div class="kpi"><div class="skel" style="height:70px"></div></div>
+    <div class="kpi"><div class="skel" style="height:70px"></div></div>
+  </section>
+
+  <div class="grid grid-12">
+    <section class="card span-8">
+      <div class="card-h">
+        <div><h3><span data-i="trending-up"></span> المبيعات آخر 30 يوماً</h3><p>إيرادات الطلبات غير الملغاة</p></div>
+        <a class="btn ghost sm" href="/admin/pages/analytics.html">التفاصيل</a>
+      </div>
+      <div id="salesChart"></div>
+    </section>
+
+    <section class="card span-4">
+      <div class="card-h"><h3><span data-i="bell"></span> يحتاج انتباهك</h3></div>
+      <div class="list" id="attention"><div class="skel" style="height:120px"></div></div>
+    </section>
+
+    <section class="card flush span-8">
+      <div class="card-h"><h3><span data-i="receipt"></span> أحدث الطلبات</h3><a class="btn ghost sm" href="/admin/pages/orders.html">كل الطلبات</a></div>
+      <div class="table-wrap">
+        <table class="table responsive">
+          <thead><tr><th>#</th><th>العميل</th><th>المبلغ</th><th>الحالة</th></tr></thead>
+          <tbody id="recent"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card span-4">
+      <div class="card-h"><h3><span data-i="zap"></span> اختصارات</h3></div>
+      <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:10px" id="shortcuts"></div>
+    </section>
+
+    <section class="card span-6" id="statusCard">
+      <div class="card-h"><h3><span data-i="list-checks"></span> حالات الطلبات (30 يوماً)</h3></div>
+      <div id="statusShare"></div>
+    </section>
+
+    <section class="card span-6" id="lowCard">
+      <div class="card-h"><h3><span data-i="triangle-alert"></span> مخزون منخفض</h3><a class="btn ghost sm" href="/admin/products/index.html?stock=low">المنتجات</a></div>
+      <div class="list" id="lowStock"></div>
+    </section>
+  </div>
+</div>
+<script src="/js/app/shell.js"></script>
+<script src="/js/app/charts.js"></script>
+<script>
+BS.ready.then(async (user) => {
+  const { api, esc, fmt, badge, icon, img } = BS;
+  document.querySelectorAll("[data-perm]").forEach((a) => !BS.can(a.dataset.perm) && a.remove());
+  const hour = new Date().getHours();
+  document.getElementById("hello").textContent = `${hour < 12 ? "صباح الخير" : "مساء الخير"}، ${user.name || ""} 👋`;
+  document.getElementById("today").textContent = new Date().toLocaleDateString("ar-EG", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+
+  const SHORTCUTS = [
+    ["orders.view", "/admin/pages/orders.html?status=pending", "receipt", "طلبات معلقة"],
+    ["products.manage", "/admin/products/index.html?new=1", "package", "إضافة منتج"],
+    ["marketing.manage", "/admin/pages/coupons.html", "ticket", "كوبون جديد"],
+    ["merchants.manage", "/admin/pages/merchants.html", "store", "اعتماد التجار"],
+    ["employees.manage", "/admin/pages/employees.html", "user-cog", "الموظفون"],
+    ["support.manage", "/admin/pages/support.html", "life-buoy", "الدعم الفني"],
+    ["settings.manage", "/admin/pages/settings.html", "settings", "الإعدادات"],
+    ["clients.view", "/admin/pages/Clients.html", "users", "العملاء"],
+  ].filter(([p]) => BS.can(p)).slice(0, 6);
+  document.getElementById("shortcuts").innerHTML = SHORTCUTS.map(([, h, i, l]) => `<a class="sheet-item" href="${h}">${icon(i, 22)}<span>${l}</span></a>`).join("") || `<p class="muted">لا توجد اختصارات لصلاحياتك</p>`;
+
+  // التنبيهات
+  api("/api/admin/notifications").then((d) => {
+    const box = document.getElementById("attention");
+    box.innerHTML = d.items.length
+      ? d.items.map((n) => `<a class="notif-item" href="${n.href}"><span class="n-count ${n.level}">${n.count}</span><span>${esc(n.label)}</span></a>`).join("")
+      : BS.emptyState("كل شيء تحت السيطرة", "لا توجد عناصر معلقة", "circle-check");
+  }).catch(() => {});
+
+  // الإحصائيات والتحليلات
+  let a = null;
+  try { a = await api("/api/admin/analytics?period=30d"); } catch {}
+  const sym = a?.currency?.symbol || "";
+  const k = a?.sales?.kpis;
+  const tiles = [];
+  if (k) {
+    tiles.push(["إيرادات 30 يوماً", fmt.money(k.revenue, sym), "banknote", "", a.sales.deltas?.revenue, "/admin/pages/analytics.html#sales", a.sales.series.map((r) => r.revenue)]);
+    tiles.push(["الطلبات", fmt.num(k.orders), "receipt", "", a.sales.deltas?.orders, "/admin/pages/orders.html", a.sales.series.map((r) => r.orders)]);
+    tiles.push(["بانتظار المعالجة", fmt.num(k.pending), "hourglass", "warn", null, "/admin/pages/orders.html?status=pending"]);
+    tiles.push(["متوسط قيمة الطلب", fmt.money(k.aov, sym), "coins", "ok", a.sales.deltas?.aov, "/admin/pages/analytics.html#sales"]);
+  }
+  if (a?.clients) tiles.push(["العملاء", fmt.num(a.clients.kpis.total), "users", "", null, "/admin/pages/Clients.html", null, `+${fmt.num(a.clients.kpis.new_clients)} جديد`]);
+  if (a?.catalog) tiles.push(["منتجات نشطة", fmt.num(a.catalog.kpis.active), "package", a.catalog.kpis.out_of_stock ? "bad" : "ok", null, "/admin/products/index.html", null, `${fmt.num(a.catalog.kpis.out_of_stock)} نفد مخزونها`]);
+  document.getElementById("kpis").innerHTML = tiles.length
+    ? tiles.map(([l, v, i, tone, d, href, spark, sub], idx) => `
+      <a class="kpi link" href="${href}">
+        <div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${tone}">${icon(i, 18)}</span></div>
+        <div class="k-value">${v}</div>
+        <div class="k-sub">${d !== null && d !== undefined ? `${BS.delta(d)} <span>مقارنة بالفترة السابقة</span>` : sub ? esc(sub) : "&nbsp;"}</div>
+        ${spark ? `<div class="spark" data-idx="${idx}" style="margin-top:6px"></div>` : ""}
+      </a>`).join("")
+    : `<div class="kpi">${BS.emptyState("لا توجد إحصائيات متاحة لصلاحياتك")}</div>`;
+  tiles.forEach(([, , , , , , spark], idx) => {
+    const el = document.querySelector(`.spark[data-idx="${idx}"]`);
+    if (el && spark) BSCharts.spark(el, spark.slice(-14));
+  });
+
+  if (a?.sales) {
+    BSCharts.line(document.getElementById("salesChart"), {
+      data: a.sales.series,
+      series: [{ name: "الإيرادات", key: "revenue" }],
+      format: (v) => fmt.money(v, sym),
+      height: 250,
+    });
+    const tone = { pending: "warn", processing: "info", shipped: "info", delivered: "ok", completed: "ok", cancelled: "bad", rejected: "bad" };
+    BSCharts.share(document.getElementById("statusShare"), {
+      data: a.sales.by_status.map((s) => ({ label: BS.statusLabel(s.key), value: s.count, tone: tone[s.key] || "neutral" })),
+    });
+  } else {
+    document.getElementById("salesChart").closest(".card").remove();
+    document.getElementById("statusCard").remove();
+  }
+
+  if (a?.catalog) {
+    const low = a.catalog.low_stock;
+    document.getElementById("lowStock").innerHTML = low.length
+      ? low.map((p) => `<a class="list-row" href="/admin/products/index.html?edit=${p.id}">
+          <img class="thumb sm" src="${esc(img(p.main_image))}" alt="" loading="lazy">
+          <div class="grow"><b class="truncate">${esc(p.name)}</b><small>المتبقي في المخزون</small></div>
+          <span class="badge ${Number(p.stock_quantity) === 0 ? "bad" : "warn"}">${fmt.num(p.stock_quantity)}</span></a>`).join("")
+      : BS.emptyState("المخزون بحالة جيدة", "", "circle-check");
+  } else document.getElementById("lowCard").remove();
+
+  // أحدث الطلبات
+  const recent = document.getElementById("recent");
+  if (BS.can("orders.view")) {
+    recent.innerHTML = BS.skeletonRows(4, 4);
+    try {
+      const s = await api("/api/dashboard/stats");
+      recent.innerHTML = s.recent_orders.length
+        ? s.recent_orders.map((o) => `<tr>
+            <td data-label="#"><a href="/admin/pages/orders.html?open=${o.id}"><b>#${o.id}</b></a></td>
+            <td data-label="العميل">${esc(o.client_name || "عميل")}</td>
+            <td data-label="المبلغ" class="num">${fmt.money(o.total_amount, esc(o.currency_symbol))}</td>
+            <td data-label="الحالة">${badge(o.status)}</td></tr>`).join("")
+        : `<tr><td colspan="4">${BS.emptyState("لا توجد طلبات بعد")}</td></tr>`;
+    } catch (e) {
+      recent.innerHTML = `<tr><td colspan="4">${BS.emptyState(e.message)}</td></tr>`;
+    }
+  } else recent.closest(".card").remove();
+});
+</script>
+</body>
+</html>

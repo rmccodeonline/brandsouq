@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>الكوبونات · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="coupons" data-title="الكوبونات">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>الكوبونات</h2><p>أكواد الخصم التي يستخدمها العملاء في التطبيق</p></div>
+    <div class="page-actions"><button class="btn" id="addBtn" data-i="plus">كوبون جديد</button></div>
+  </div>
+  <section class="kpis" id="stats"></section>
+  <section class="card">
+    <div class="toolbar">
+      <div class="search grow"><span data-i="search"></span><input class="input" id="q" placeholder="بحث بالكود أو اسم المتجر…"></div>
+      <div class="seg" id="fSt"><button data-s="" class="active">الكل</button><button data-s="valid">سارية</button><button data-s="expired">منتهية</button></div>
+    </div>
+    <div id="list"></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast } = BS;
+  let items = [], st = "";
+  const list = document.getElementById("list");
+  const expired = (c) => c.expiry_date && new Date(c.expiry_date + "T23:59:59").getTime() < Date.now();
+  const daysLeft = (c) => c.expiry_date ? Math.ceil((new Date(c.expiry_date + "T23:59:59").getTime() - Date.now()) / 86400000) : null;
+
+  async function load() {
+    list.innerHTML = `<div class="skel" style="height:200px"></div>`;
+    try { items = await api("/api/coupons"); render(); } catch (e) { list.innerHTML = BS.emptyState(e.message); }
+  }
+  function render() {
+    document.getElementById("stats").innerHTML = [
+      ["كل الكوبونات", fmt.num(items.length), "ticket", ""],
+      ["سارية", fmt.num(items.filter((c) => !expired(c)).length), "circle-check", "ok"],
+      ["تنتهي خلال 7 أيام", fmt.num(items.filter((c) => !expired(c) && daysLeft(c) !== null && daysLeft(c) <= 7).length), "clock", "warn"],
+      ["منتهية", fmt.num(items.filter(expired).length), "circle-x", "bad"],
+    ].map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${v}</div></div>`).join("");
+    const q = document.getElementById("q").value.trim().toLowerCase();
+    const rows = items.filter((c) => (!q || `${c.code} ${c.store_name}`.toLowerCase().includes(q)) && (!st || (st === "expired" ? expired(c) : !expired(c))));
+    list.innerHTML = rows.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${rows.map((c) => `
+      <article class="card" style="padding:0;overflow:hidden;${expired(c) ? "opacity:.7" : ""}">
+        <div style="background:${esc(c.coupon_color || "#4f46e5")};color:#fff;padding:16px 18px;position:relative">
+          <div style="font-size:.8rem;opacity:.9">${esc(c.store_name)}</div>
+          <div style="font-size:1.8rem;font-weight:800">${fmt.num(c.discount)}${Number(c.discount) <= 100 ? "%" : ""} <span style="font-size:.9rem;font-weight:600">خصم</span></div>
+          <div style="position:absolute;bottom:-10px;right:-10px;left:-10px;height:20px;background:radial-gradient(circle at 10px 0,transparent 8px,var(--glass-strong) 9px) 0 0/20px 20px repeat-x"></div>
+        </div>
+        <div style="padding:16px 18px;display:grid;gap:10px">
+          <button class="btn ghost" data-copy="${esc(c.code)}" style="justify-content:space-between;font-family:monospace;font-size:1rem;letter-spacing:.08em">${esc(c.code)} ${icon("copy", 16)}</button>
+          <div class="btn-row" style="justify-content:space-between"><span class="muted" style="font-size:.82rem">الحد الأدنى: <b>${fmt.num(c.min_spend || 0)}</b></span>
+            ${expired(c) ? BS.badge("expired") : `<span class="badge ${daysLeft(c) !== null && daysLeft(c) <= 7 ? "warn" : "ok"}">${c.expiry_date ? `حتى ${fmt.date(c.expiry_date)}` : "بدون انتهاء"}</span>`}</div>
+          <div class="btn-row"><button class="btn soft sm" data-edit="${c.id}" style="flex:1">${icon("pencil", 15)} تعديل</button><button class="btn danger-soft sm icon" data-del="${c.id}" title="حذف">${icon("trash-2", 15)}</button></div>
+        </div>
+      </article>`).join("")}</div>` : BS.emptyState("لا توجد كوبونات", "", "ticket");
+  }
+  function openForm(c = null) {
+    BS.modal({ title: c ? `تعديل الكوبون ${c.code}` : "كوبون جديد", icon: "ticket",
+      body: `<form class="form" id="f">
+        <div class="field"><label>كود الخصم <span class="req">*</span></label><div class="input-group"><input class="input ltr" name="code" value="${esc(c?.code || "")}" style="text-transform:uppercase;font-family:monospace"><button type="button" class="btn ghost icon" id="gen" title="توليد">${icon("sparkles", 16)}</button></div></div>
+        <div class="field"><label>اسم المتجر <span class="req">*</span></label><input class="input" name="store_name" value="${esc(c?.store_name || "السوق")}"></div>
+        <div class="field"><label>قيمة / نسبة الخصم <span class="req">*</span></label><input class="input" type="number" min="0" step="0.01" name="discount" value="${esc(c?.discount ?? "")}"></div>
+        <div class="field"><label>الحد الأدنى للشراء</label><input class="input" type="number" min="0" name="min_spend" value="${esc(c?.min_spend ?? 0)}"></div>
+        <div class="field"><label>تاريخ الانتهاء <span class="req">*</span></label><input class="input" type="date" name="expiry_date" value="${esc(c?.expiry_date || "")}"></div>
+        <div class="field"><label>لون البطاقة</label><input class="input" type="color" name="coupon_color" value="${esc(c?.coupon_color || "#4f46e5")}"></div>
+      </form>`,
+      actions: [{ label: "حفظ", icon: "save", onClick: async (m, btn) => {
+        const f = m.body.querySelector("#f");
+        const body = Object.fromEntries(["code", "store_name", "discount", "min_spend", "expiry_date", "coupon_color"].map((k) => [k, f[k].value.trim()]));
+        if (!body.code || !body.store_name || body.discount === "" || !body.expiry_date) { toast("أكمل الحقول المطلوبة", "warn"); return false; }
+        BS.busy(btn, true);
+        await api(c ? `/api/coupons/${c.id}` : "/api/coupons", { method: c ? "PUT" : "POST", body });
+        toast("تم الحفظ", "ok"); load();
+      } }, { label: "إلغاء", kind: "ghost" }],
+    }).body.querySelector("#gen").addEventListener("click", (e) => {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      e.currentTarget.closest("form").code.value = "BS" + [...crypto.getRandomValues(new Uint32Array(6))].map((n) => chars[n % chars.length]).join("");
+    });
+  }
+  list.addEventListener("click", async (e) => {
+    const g = (a) => e.target.closest(`[data-${a}]`)?.dataset[a];
+    if (g("copy")) BS.copy(g("copy"));
+    if (g("edit")) openForm(items.find((c) => String(c.id) === g("edit")));
+    if (g("del")) {
+      const c = items.find((x) => String(x.id) === g("del"));
+      if (await BS.confirm({ title: "حذف الكوبون", message: `حذف ${c.code}؟`, okLabel: "حذف", danger: true })) {
+        try { await api(`/api/coupons/${c.id}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+      }
+    }
+  });
+  document.getElementById("q").addEventListener("input", BS.debounce(render, 200));
+  document.querySelectorAll("#fSt button").forEach((b) => b.addEventListener("click", () => { st = b.dataset.s; document.querySelectorAll("#fSt button").forEach((x) => x.classList.toggle("active", x === b)); render(); }));
+  document.getElementById("addBtn").addEventListener("click", () => openForm());
+  load();
+});
+</script>
+</body>
+</html>

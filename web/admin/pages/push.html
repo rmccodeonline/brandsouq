@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>إشعارات التطبيق · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+  <style>
+    .pick-list { max-height: 260px; overflow: auto; border-radius: 12px; }
+    .pick-list .list-row { cursor: pointer; }
+    .pick-list .list-row.on { background: var(--glass-soft); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .chips .chip button { background: none; border: 0; cursor: pointer; color: inherit; padding: 0 4px; }
+    .push-preview { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 14px; background: var(--glass-soft); }
+    .push-preview img.logo { width: 36px; height: 36px; border-radius: 9px; }
+    .push-preview .p-body { white-space: pre-wrap; line-height: 1.7; font-size: .9rem; }
+    .push-preview img.big { width: 100%; max-height: 160px; object-fit: cover; border-radius: 10px; margin-top: 8px; }
+  </style>
+</head>
+<body data-page="push" data-title="إشعارات التطبيق">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>إشعارات التطبيق</h2><p>أرسل إشعاراً يظهر على جوال العميل حتى لو كان التطبيق مغلقاً</p></div>
+    <div class="page-actions"><button class="btn ghost" id="reload" data-i="refresh-cw">تحديث</button></div>
+  </div>
+
+  <div id="warn"></div>
+  <section class="kpis" id="stats"></section>
+
+
+  <!-- ===== تحديث التطبيق: نشر إصدار جديد وإشعار المستخدمين ===== -->
+  <section class="card" id="appUpdateCard" style="margin-bottom:18px">
+    <div class="card-h"><h3><span data-i="smartphone"></span> تحديث التطبيق</h3><span id="auState"></span></div>
+    <p class="muted" style="margin:0 0 12px">بعد رفع النسخة الجديدة على المتجر، اكتب رقمها هنا. من يملك نسخة أقدم ستظهر له نافذة التحديث داخل التطبيق، ويمكنك إرسال إشعار للجميع (الأجهزة المحدّثة لا يظهر لها).</p>
+    <form class="form" id="auForm" autocomplete="off">
+      <div class="field"><label>رقم الإصدار *</label><input class="input ltr" name="version" placeholder="1.2.0" required></div>
+      <div class="field"><label>رقم البناء (build) *</label><input class="input ltr" name="build" type="number" min="1" placeholder="5" required>
+        <small class="muted">الرقم بعد + في pubspec.yaml، مثال: 1.2.0+<b>5</b></small></div>
+      <div class="field full">
+        <label>نوع التحديث</label>
+        <div class="seg" id="auType">
+          <button type="button" data-req="0" class="active">اختياري (يمكن التأجيل)</button>
+          <button type="button" data-req="1">إجباري (لا يمكن استخدام التطبيق بدونه)</button>
+        </div>
+      </div>
+      <div class="field"><label>عنوان النافذة والإشعار (اختياري)</label><input class="input" name="title" maxlength="200" placeholder="تحديث جديد متوفر 🎉"></div>
+      <div class="field"><label>الرسالة (اختياري)</label><input class="input" name="message" maxlength="1000" placeholder="يُكتب تلقائياً إن تُرك فارغاً"></div>
+      <div class="field full"><label>ما الجديد؟ (اختياري، سطر لكل ميزة)</label><textarea class="textarea" name="notes" maxlength="3000" placeholder="• تحسين سرعة التطبيق&#10;• إصلاح مشاكل الدفع"></textarea></div>
+      <div class="field"><label>رابط التحديث لأندرويد</label><input class="input ltr" name="android_url" placeholder="https://play.google.com/store/apps/details?id=com.example.app">
+        <small class="muted">رابط Google Play أو رابط تحميل ملف APK مباشرة</small></div>
+      <div class="field"><label>رابط App Store (اختياري)</label><input class="input ltr" name="ios_url" placeholder="https://apps.apple.com/app/…"></div>
+      <div class="field full" style="display:flex;gap:18px;flex-wrap:wrap">
+        <label class="check"><input type="checkbox" name="enabled" checked> إظهار نافذة التحديث في التطبيق</label>
+        <label class="check"><input type="checkbox" name="notify" checked> إرسال إشعار لكل المستخدمين الآن</label>
+      </div>
+    </form>
+    <div id="auVersions" style="margin-top:10px"></div>
+    <div class="btn-row" style="margin-top:12px"><button class="btn" id="auSave" type="button"><span data-i="upload"></span> نشر التحديث</button></div>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><h3><span data-i="send"></span> إشعار جديد</h3></div>
+    <form class="form" id="f" autocomplete="off">
+      <div class="field full">
+        <label>المستلم</label>
+        <div class="seg" id="target">
+          <button type="button" data-t="client" class="active">عملاء محددون</button>
+          <button type="button" data-t="all">كل مستخدمي التطبيق</button>
+        </div>
+      </div>
+
+      <div class="field full" id="clientBox">
+        <label>ابحث عن العميل بالاسم أو الهاتف أو البريد أو الرقم</label>
+        <div class="search"><span data-i="search"></span><input class="input" id="q" placeholder="مثال: أحمد أو 777…"></div>
+        <div class="list pick-list" id="results"></div>
+        <div class="chips" id="picked"></div>
+      </div>
+
+      <div class="field full">
+        <label>إرفاق منتج (اختياري) — تظهر صورته كبيرة في الإشعار</label>
+        <div class="search"><span data-i="package"></span><input class="input" id="pq" placeholder="ابحث باسم المنتج أو رقمه…"></div>
+        <div class="list pick-list" id="presults" style="max-height:220px"></div>
+        <div class="chips" id="ppicked"></div>
+      </div>
+
+      <div class="field full"><label>العنوان *</label><input class="input" name="title" maxlength="200" required placeholder="مثال: خصم 20٪ لك اليوم 🎉"></div>
+      <div class="field full"><label>النص *</label><textarea class="textarea" name="body" maxlength="1000" required placeholder="نص الإشعار الذي سيظهر للعميل"></textarea></div>
+      <div class="field"><label>رابط صورة (اختياري)</label><input class="input ltr" name="image" type="url" placeholder="https://…/image.jpg"></div>
+      <div class="field"><label>رابط يُفتح عند الضغط (اختياري)</label><input class="input ltr" name="link" type="url" placeholder="https://example.com…"></div>
+
+      <div class="field full">
+        <label>معاينة</label>
+        <div class="push-preview" id="preview"></div>
+      </div>
+    </form>
+    <div class="btn-row" style="margin-top:12px"><button class="btn" id="send"><span data-i="send"></span> إرسال الإشعار</button></div>
+  </section>
+
+  <section class="card" style="margin-top:18px">
+    <div class="card-h"><h3><span data-i="zap"></span> الإشعارات التلقائية</h3>
+      <button class="btn sm" id="autoSave" type="button"><span data-i="save"></span> حفظ</button></div>
+    <p class="muted" style="margin:0 0 12px">فعّل أو أوقف كل نوع. التذكيرات والمنتجات الجديدة تُرسل فقط ضمن ساعات الإرسال المحددة بالأسفل، وتُفحص كل 15 دقيقة.</p>
+    <div id="auto"><div class="skel" style="height:200px"></div></div>
+  </section>
+
+  <section class="card flush" style="margin-top:18px">
+    <div class="card-h" style="padding:16px 16px 0"><h3><span data-i="scroll-text"></span> آخر الإشعارات المرسلة</h3></div>
+    <div class="table-wrap"><table class="table responsive"><thead><tr><th>العنوان</th><th>المستلم</th><th>النتيجة</th><th>بواسطة</th><th>التاريخ</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast } = BS;
+  const $ = (id) => document.getElementById(id);
+  const f = $("f");
+  let target = "client";
+  const picked = new Map(); // id → client
+  let lastResults = [];
+
+  document.querySelector('#send').innerHTML = `${icon("send", 16)} إرسال الإشعار`;
+
+  async function loadStatus() {
+    try {
+      const s = await api("/api/admin/push/status");
+      $("warn").innerHTML = s.configured ? "" : `<div class="card" style="margin-bottom:14px;border:1px solid var(--warn, #f59e0b)">
+        ${icon("triangle-alert", 18)} <b>الإرسال غير مفعل بعد.</b> أضف حساب خدمة Firebase للسيرفر:
+        <code class="ltr">npx wrangler secret put FIREBASE_SERVICE_ACCOUNT</code> ثم أعد النشر.</div>`;
+      $("stats").innerHTML = [["الأجهزة المسجلة", s.devices, "smartphone", ""], ["عملاء لديهم جهاز", s.clients, "users", "ok"], ["أجهزة زوار", s.guests, "user-round", ""]]
+        .map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${fmt.num(v || 0)}</div></div>`).join("");
+    } catch (e) { $("warn").innerHTML = BS.emptyState(e.message); }
+  }
+
+  async function search() {
+    const q = $("q").value.trim();
+    const box = $("results");
+    box.innerHTML = `<div class="skel" style="height:60px"></div>`;
+    try {
+      lastResults = (await api(`/api/admin/push/clients?q=${encodeURIComponent(q)}`)).clients || [];
+      renderResults();
+    } catch (e) { box.innerHTML = BS.emptyState(e.message); }
+  }
+  function renderResults() {
+    $("results").innerHTML = lastResults.length ? lastResults.map((c) => `
+      <div class="list-row ${picked.has(c.id) ? "on" : ""}" data-id="${c.id}">
+        <span class="avatar sm">${esc((c.name || "?")[0])}</span>
+        <div class="grow"><b>${esc(c.name || "—")}</b> <small class="muted">#${c.id}</small><small class="ltr">${esc(c.phone || c.email || "")}</small></div>
+        ${c.devices ? `<span class="chip">${icon("smartphone", 14)} ${fmt.num(c.devices)}</span>` : `<small class="muted">لا يوجد جهاز</small>`}
+        ${picked.has(c.id) ? icon("circle-check", 18) : ""}
+      </div>`).join("") : BS.emptyState("لا يوجد عملاء مطابقون", "", "users");
+  }
+  function renderPicked() {
+    $("picked").innerHTML = [...picked.values()].map((c) => `<span class="chip">${esc(c.name || "#" + c.id)} <button type="button" data-un="${c.id}" aria-label="إزالة">×</button></span>`).join("");
+  }
+  $("results").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-id]");
+    if (!row) return;
+    const c = lastResults.find((x) => String(x.id) === row.dataset.id);
+    if (!c) return;
+    if (picked.has(c.id)) picked.delete(c.id);
+    else {
+      if (!c.devices) toast("هذا العميل ليس لديه جهاز مسجل بعد", "warn");
+      picked.set(c.id, c);
+    }
+    renderResults(); renderPicked();
+  });
+  $("picked").addEventListener("click", (e) => {
+    const id = e.target.closest("[data-un]")?.dataset.un;
+    if (!id) return;
+    picked.delete(Number(id));
+    renderResults(); renderPicked();
+  });
+  $("q").addEventListener("input", BS.debounce(search, 300));
+
+  document.querySelectorAll("#target button").forEach((b) => b.addEventListener("click", () => {
+    target = b.dataset.t;
+    document.querySelectorAll("#target button").forEach((x) => x.classList.toggle("active", x === b));
+    $("clientBox").hidden = target !== "client";
+  }));
+
+  /* ===== اختيار منتج ===== */
+  let product = null, productResults = [];
+  async function searchProducts() {
+    const q = $("pq").value.trim();
+    if (!q) { $("presults").innerHTML = ""; return; }
+    try {
+      productResults = (await api(`/api/admin/push/products?q=${encodeURIComponent(q)}`)).products || [];
+      $("presults").innerHTML = productResults.length ? productResults.map((p) => `
+        <div class="list-row" data-pid="${p.id}">
+          ${p.image ? `<img src="${esc(p.image)}" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:8px">` : `<span class="avatar sm">${icon("package", 16)}</span>`}
+          <div class="grow"><b>${esc(p.name)}</b> <small class="muted">#${p.id}</small></div>
+          <small>${fmt.money ? fmt.money(p.price) : esc(p.price)}</small>
+        </div>`).join("") : BS.emptyState("لا توجد منتجات مطابقة", "", "package");
+    } catch (e) { $("presults").innerHTML = BS.emptyState(e.message); }
+  }
+  function setProduct(p) {
+    product = p;
+    $("ppicked").innerHTML = p ? `<span class="chip">${icon("package", 14)} ${esc(p.name)} <button type="button" data-unp aria-label="إزالة">×</button></span>` : "";
+    if (p) {
+      if (p.image) f.image.value = p.image;
+      if (!f.title.value.trim()) f.title.value = `${p.name}`.slice(0, 200);
+      if (!f.body.value.trim()) f.body.value = "متوفر الآن في السوق، اطلبه قبل نفاد الكمية!";
+      $("presults").innerHTML = ""; $("pq").value = "";
+    }
+    renderPreview();
+  }
+  $("pq").addEventListener("input", BS.debounce(searchProducts, 300));
+  $("presults").addEventListener("click", (e) => {
+    const id = e.target.closest("[data-pid]")?.dataset.pid;
+    if (id) setProduct(productResults.find((p) => String(p.id) === id));
+  });
+  $("ppicked").addEventListener("click", (e) => { if (e.target.closest("[data-unp]")) { f.image.value = ""; setProduct(null); } });
+
+  function renderPreview() {
+    const t = f.title.value.trim() || "عنوان الإشعار";
+    const b = f.body.value.trim() || "نص الإشعار يظهر هنا";
+    const img = f.image.value.trim();
+    $("preview").innerHTML = `<img class="logo" src="/assets/images/logo.png" alt="">
+      <div class="grow"><b>${esc(t)}</b><div class="p-body">${esc(b)}</div>${/^https?:\/\//.test(img) ? `<img class="big" src="${esc(img)}" alt="" onerror="this.remove()">` : ""}</div>`;
+  }
+  ["title", "body", "image"].forEach((n) => f[n].addEventListener("input", BS.debounce(renderPreview, 150)));
+
+  async function loadHistory() {
+    const rows = $("rows");
+    rows.innerHTML = BS.skeletonRows(5, 4);
+    try {
+      const { items } = await api("/api/admin/push/history");
+      rows.innerHTML = items.length ? items.map((m) => {
+        let ids = [];
+        try { ids = JSON.parse(m.client_ids || "[]"); } catch {}
+        return `<tr>
+          <td class="main" data-label="العنوان"><b>${esc(m.title)}</b><div class="muted truncate" style="max-width:320px;font-size:.8rem">${esc(m.body)}</div></td>
+          <td data-label="المستلم">${m.target === "all" ? `<span class="chip">${icon("globe", 14)} الجميع</span>` : `${fmt.num(ids.length)} عميل`}</td>
+          <td data-label="النتيجة">${m.target === "all" ? "تم الإرسال" : `${fmt.num(m.sent_count)} جهاز${m.failed_count ? ` <small class="muted">(فشل ${fmt.num(m.failed_count)})</small>` : ""}`}</td>
+          <td data-label="بواسطة">${esc(m.sent_by || "—")}</td>
+          <td data-label="التاريخ">${fmt.ago(m.created_at)}</td></tr>`;
+      }).join("") : `<tr><td colspan="5">${BS.emptyState("لم يُرسل أي إشعار بعد", "", "send")}</td></tr>`;
+    } catch (e) { rows.innerHTML = `<tr><td colspan="5">${BS.emptyState(e.message)}</td></tr>`; }
+  }
+
+  $("send").addEventListener("click", async (ev) => {
+    const body = {
+      target,
+      title: f.title.value.trim(),
+      body: f.body.value.trim(),
+      image: f.image.value.trim(),
+      link: f.link.value.trim(),
+      client_ids: [...picked.keys()],
+      product_id: product?.id || null,
+    };
+    if (!body.title || !body.body) return toast("اكتب العنوان والنص", "warn");
+    if (target === "client" && !body.client_ids.length) return toast("اختر عميلاً واحداً على الأقل", "warn");
+    const who = target === "all" ? "كل مستخدمي التطبيق" : `${body.client_ids.length} عميل`;
+    if (!(await BS.confirm({ title: "إرسال الإشعار", message: `سيُرسل الإشعار إلى ${who}. متابعة؟`, okLabel: "إرسال" }))) return;
+    const btn = ev.currentTarget;
+    BS.busy(btn, true, "جاري الإرسال…");
+    try {
+      const res = await api("/api/admin/push/send", { method: "POST", body });
+      toast(res.message || "تم الإرسال", "ok");
+      f.reset(); picked.clear(); renderPicked(); renderResults(); setProduct(null);
+      loadHistory(); loadStatus();
+    } catch (e) { toast(e.message, "bad"); }
+    BS.busy(btn, false);
+  });
+
+  /* ===== الإشعارات التلقائية ===== */
+  const numField = (o, attr) => `<label class="field" style="margin:6px 0 0"><span class="muted" style="font-size:.8rem">${esc(o.label)}</span>
+      <input class="input ltr" type="number" ${attr}="${esc(o.key)}" min="${o.min}" max="${o.max}" value="${o.value}" style="max-width:140px"></label>`;
+  async function loadAuto() {
+    const box = $("auto");
+    try {
+      const d = await api("/api/admin/push/auto");
+      const groups = {};
+      d.types.forEach((t) => (groups[t.group] = groups[t.group] || []).push(t));
+      box.innerHTML = Object.entries(groups).map(([g, list]) => `
+        <h4 style="margin:14px 0 6px">${esc(g)}</h4>
+        <div class="list">${list.map((t) => `
+          <div class="list-row" data-type="${esc(t.key)}" style="align-items:flex-start">
+            <div class="grow"><b>${esc(t.label)}</b>${t.options.map((o) => numField(o, "data-opt")).join("")}</div>
+            <label class="check"><input type="checkbox" data-on ${t.enabled ? "checked" : ""}> مفعّل</label>
+          </div>`).join("")}</div>`).join("")
+        + `<h4 style="margin:14px 0 6px">ساعات إرسال التذكيرات</h4><div class="list-row" style="flex-wrap:wrap;gap:12px">${d.quiet.map((o) => numField(o, "data-quiet")).join("")}</div>`;
+    } catch (e) { box.innerHTML = BS.emptyState(e.message); }
+  }
+  $("autoSave").addEventListener("click", async (ev) => {
+    const types = [...document.querySelectorAll("#auto [data-type]")].map((row) => ({
+      key: row.dataset.type,
+      enabled: row.querySelector("[data-on]").checked,
+      options: Object.fromEntries([...row.querySelectorAll("[data-opt]")].map((i) => [i.dataset.opt, Number(i.value)])),
+    }));
+    const quiet = Object.fromEntries([...document.querySelectorAll("#auto [data-quiet]")].map((i) => [i.dataset.quiet, Number(i.value)]));
+    const btn = ev.currentTarget;
+    BS.busy(btn, true);
+    try { const r = await api("/api/admin/push/auto", { method: "PUT", body: { types, quiet } }); toast(r.message || "تم الحفظ", "ok"); loadAuto(); }
+    catch (e) { toast(e.message, "bad"); }
+    BS.busy(btn, false);
+  });
+
+  $("reload").addEventListener("click", () => { loadStatus(); loadHistory(); search(); loadAuto(); });
+  renderPreview();
+  loadStatus(); loadHistory(); search(); loadAuto();
+});
+</script>
+<script>
+/* ===== تحديث التطبيق ===== */
+BS.ready.then(() => {
+  const { api, esc, fmt, icon, toast } = BS;
+  const f = document.getElementById("auForm");
+  if (!f) return;
+  let required = false;
+  const setType = (req) => {
+    required = !!req;
+    document.querySelectorAll("#auType button").forEach((b) => b.classList.toggle("active", (b.dataset.req === "1") === required));
+  };
+  document.querySelectorAll("#auType button").forEach((b) => b.addEventListener("click", () => setType(b.dataset.req === "1")));
+
+  async function load() {
+    try {
+      const d = await api("/api/admin/app-update");
+      const c = d.config || {};
+      f.version.value = c.version || "";
+      f.build.value = c.build || "";
+      f.title.value = c.title || "";
+      f.message.value = c.message || "";
+      f.notes.value = c.notes || "";
+      f.android_url.value = c.android_url || "";
+      f.ios_url.value = c.ios_url || "";
+      f.enabled.checked = c.build ? !!c.enabled : true;
+      setType(c.build && c.min_build >= c.build);
+      document.getElementById("auState").innerHTML = c.build && c.enabled
+        ? `<span class="chip">${icon("circle-check", 14)} المنشور: ${esc(c.version)} (${esc(c.build)}) · ${c.min_build >= c.build ? "إجباري" : "اختياري"}${c.released_at ? " · " + fmt.ago(c.released_at) : ""}</span>`
+        : `<span class="chip">لا يوجد تحديث منشور</span>`;
+      const v = d.versions || [];
+      document.getElementById("auVersions").innerHTML = v.length ? `
+        <label class="muted" style="font-size:.85rem">نسخ التطبيق على الأجهزة${c.build ? ` — <b>${fmt.num(d.outdated || 0)}</b> جهاز يحتاج التحديث` : ""}</label>
+        <div class="chips">${v.map((x) => `<span class="chip" ${x.outdated ? 'style="opacity:.75"' : ""}>${icon(x.outdated ? "triangle-alert" : "smartphone", 14)} <span class="ltr">${esc(x.app_version)}</span> · ${esc(x.platform || "")} · ${fmt.num(x.devices)}</span>`).join("")}</div>` : "";
+    } catch (e) { document.getElementById("auVersions").innerHTML = BS.emptyState(e.message); }
+  }
+
+  document.getElementById("auSave").addEventListener("click", async (ev) => {
+    const body = {
+      version: f.version.value.trim(),
+      build: Number(f.build.value),
+      required,
+      title: f.title.value.trim(),
+      message: f.message.value.trim(),
+      notes: f.notes.value.trim(),
+      android_url: f.android_url.value.trim(),
+      ios_url: f.ios_url.value.trim(),
+      enabled: f.enabled.checked,
+      notify: f.notify.checked,
+    };
+    if (!body.version || !body.build) return toast("اكتب رقم الإصدار ورقم البناء", "warn");
+    const msg = `سيتم نشر الإصدار ${body.version} (${body.build}) كتحديث ${required ? "إجباري" : "اختياري"}${body.notify ? " وإرسال إشعار لكل المستخدمين" : ""}. متابعة؟`;
+    if (!(await BS.confirm({ title: "نشر التحديث", message: msg, okLabel: "نشر" }))) return;
+    const btn = ev.currentTarget;
+    BS.busy(btn, true, "جاري النشر…");
+    try {
+      const r = await api("/api/admin/app-update", { method: "PUT", body });
+      toast(r.message || "تم النشر", r.push && !r.push.ok ? "warn" : "ok");
+      load();
+    } catch (e) { toast(e.message, "bad"); }
+    BS.busy(btn, false);
+  });
+
+  load();
+});
+</script>
+</body>
+</html>

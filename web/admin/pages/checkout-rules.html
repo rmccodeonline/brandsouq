@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0a3d9e">
+    <title>قواعد التسعير · السوق</title>
+    <link rel="icon" type="image/png" href="/assets/images/logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/app.css">
+    <script src="/js/app/icons.js"></script>
+    <script src="/js/app/core.js"></script>
+    <style>
+        .rule-type {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            border-radius: 999px;
+            padding: 5px 10px;
+            font-size: .82rem;
+            font-weight: 700;
+            background: var(--accent-soft);
+            color: var(--accent)
+        }
+
+        .rule-type.tax {
+            background: rgba(14, 165, 233, .12);
+            color: #0284c7
+        }
+
+        .rule-type.discount {
+            background: rgba(16, 185, 129, .12);
+            color: #059669
+        }
+
+        .rule-type.shipping {
+            background: rgba(245, 158, 11, .13);
+            color: #b45309
+        }
+
+        .rule-summary {
+            display: flex;
+            align-items: center;
+            gap: 12px
+        }
+
+        .rule-symbol {
+            width: 42px;
+            height: 42px;
+            border-radius: 13px;
+            display: grid;
+            place-items: center;
+            background: var(--accent-soft);
+            color: var(--accent);
+            flex: none
+        }
+
+        .rule-symbol.tax {
+            background: rgba(14, 165, 233, .12);
+            color: #0284c7
+        }
+
+        .rule-symbol.discount {
+            background: rgba(16, 185, 129, .12);
+            color: #059669
+        }
+
+        .rule-symbol.shipping {
+            background: rgba(245, 158, 11, .13);
+            color: #b45309
+        }
+
+        .rule-sub {
+            display: block;
+            font-size: .78rem;
+            color: var(--muted);
+            margin-top: 3px
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px
+        }
+
+        .form-grid .field.full {
+            grid-column: 1/-1
+        }
+
+        .hint {
+            font-size: .78rem;
+            color: var(--muted);
+            margin-top: 5px
+        }
+
+        .empty-filter {
+            padding: 28px;
+            text-align: center
+        }
+
+        @media(max-width:640px) {
+            .form-grid {
+                grid-template-columns: 1fr
+            }
+
+            .form-grid .field.full {
+                grid-column: auto
+            }
+        }
+    </style>
+</head>
+
+<body data-page="checkout-rules" data-title="قواعد التسعير">
+    <div id="page" hidden>
+        <div class="page-head">
+            <div>
+                <h2>إدارة قواعد التسعير</h2>
+                <p>تحكّم في الشحن والضرائب والخصومات والكوبونات حسب الطلب والمنطقة</p>
+            </div>
+            <div class="page-actions">
+                <button class="btn ghost" id="refreshBtn" data-i="refresh-cw">تحديث</button>
+                <button class="btn" id="addBtn" data-i="plus">إضافة قاعدة</button>
+            </div>
+        </div>
+
+        <section class="kpis" id="stats"></section>
+
+        <section class="card flush">
+            <div style="padding:16px 16px 0">
+                <div class="toolbar">
+                    <div class="search grow"><span data-i="search"></span><input class="input" id="q"
+                            placeholder="ابحث بالنوع أو الدولة أو المدينة أو الكوبون…"></div>
+                    <select class="select" id="fType" style="width:auto">
+                        <option value="">كل أنواع القواعد</option>
+                        <option value="shipping">الشحن</option>
+                        <option value="tax">الضريبة</option>
+                        <option value="discount">الخصم</option>
+                    </select>
+                    <select class="select" id="fStage" style="width:auto">
+                        <option value="">كل مراحل الشحن</option>
+                        <option value="1">المرحلة 1 · السعودية ← اليمن</option>
+                        <option value="2">المرحلة 2 · داخل اليمن</option>
+                    </select>
+                    <select class="select" id="fActive" style="width:auto">
+                        <option value="">كل الحالات</option>
+                        <option value="1">مفعّلة</option>
+                        <option value="0">متوقفة</option>
+                    </select>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table class="table responsive">
+                    <thead>
+                        <tr>
+                            <th>القاعدة</th>
+                            <th>النطاق</th>
+                            <th>طريقة الحساب</th>
+                            <th>شروط الطلب</th>
+                            <th>الأولوية</th>
+                            <th>الحالة</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="rows"></tbody>
+                </table>
+            </div>
+            <div style="padding:12px 16px" class="muted" id="countLine"></div>
+        </section>
+    </div>
+
+    <script src="/js/app/shell.js"></script>
+    <script>
+        BS.ready.then(async () => {
+            const {api, esc, fmt, badge, icon, toast} = BS;
+            const canManage = BS.can("orders.manage");
+            const rows = document.getElementById("rows");
+            const stats = document.getElementById("stats");
+            let rules = [];
+
+            const TYPES = {
+                shipping: {label: "الشحن", icon: "truck", cls: "shipping"},
+                tax: {label: "الضريبة", icon: "percent", cls: "tax"},
+                discount: {label: "الخصم", icon: "tag", cls: "discount"}
+            };
+            const money = (v) => `${fmt.num(Number(v) || 0)} ر.س`;
+            const amountText = (r) => r.calculation_type === "percentage"
+                ? `${fmt.num(r.amount)}%` : money(r.amount);
+            const dateText = (v) => v ? String(v).replace("T", " ").slice(0, 16) : "—";
+            const stageText = (s) => Number(s) === 1 ? "السعودية ← اليمن" : Number(s) === 2 ? "داخل اليمن" : "";
+
+            function filtered() {
+                const q = document.getElementById("q").value.trim().toLowerCase();
+                const type = document.getElementById("fType").value;
+                const stage = document.getElementById("fStage").value;
+                const active = document.getElementById("fActive").value;
+                return rules.filter(r => {
+                    if (type && r.rule_type !== type) return false;
+                    if (stage && String(r.shipping_stage || "") !== stage) return false;
+                    if (active !== "" && String(r.is_active) !== active) return false;
+                    const hay = [r.rule_type, r.origin_country, r.destination_country, r.governorate, r.city, r.coupon_code, r.notes, stageText(r.shipping_stage)].join(" ").toLowerCase();
+                    return !q || hay.includes(q);
+                });
+            }
+
+            function renderStats() {
+                const count = (type) => rules.filter(r => r.rule_type === type).length;
+                const active = rules.filter(r => Number(r.is_active) === 1).length;
+                const tiles = [
+                    ["إجمالي القواعد", fmt.num(rules.length), "sliders-horizontal", "", ""],
+                    ["قواعد الشحن", fmt.num(count("shipping")), "truck", "", "shipping"],
+                    ["الضرائب", fmt.num(count("tax")), "percent", "", "tax"],
+                    ["الخصومات", fmt.num(count("discount")), "tag", "ok", "discount"],
+                    ["قواعد مفعّلة", fmt.num(active), "circle-check", "ok", "active"]
+                ];
+                stats.innerHTML = tiles.map(([label, value, ic, cls, filter]) => `
+          <button class="kpi link" style="text-align:right;border:1px solid var(--glass-border);font:inherit" data-kfilter="${filter}">
+            <div class="k-top"><span class="k-label">${label}</span><span class="k-icon ${cls}">${icon(ic, 18)}</span></div>
+            <div class="k-value">${value}</div>
+          </button>`).join("");
+            }
+
+            function render() {
+                const list = filtered();
+                document.getElementById("countLine").textContent = `${fmt.num(list.length)} قاعدة معروضة من أصل ${fmt.num(rules.length)}`;
+                rows.innerHTML = list.length ? list.map(r => {
+                    const t = TYPES[r.rule_type] || TYPES.shipping;
+                    const scope = [
+                        r.shipping_stage ? `المرحلة ${r.shipping_stage}: ${stageText(r.shipping_stage)}` : "",
+                        [r.origin_country, r.destination_country].filter(Boolean).join(" ← "),
+                        [r.governorate, r.city].filter(Boolean).join("، ")
+                    ].filter(Boolean).join("<br>") || "كل المناطق";
+                    const conditions = [
+                        `من ${money(r.min_order_amount || 0)}`,
+                        r.max_order_amount != null ? `إلى ${money(r.max_order_amount)}` : "",
+                        r.free_shipping_threshold != null ? `شحن مجاني من ${money(r.free_shipping_threshold)}` : "",
+                        r.coupon_code ? `كوبون: ${esc(r.coupon_code)}` : ""
+                    ].filter(Boolean).join("<br>");
+                    return `<tr>
+            <td data-label="القاعدة"><div class="rule-summary">
+              <span class="rule-symbol ${t.cls}">${icon(t.icon, 19)}</span>
+              <div><b>${t.label}</b><small class="rule-sub">#${r.id}${r.notes ? ` · ${esc(r.notes)}` : ""}</small></div>
+            </div></td>
+            <td data-label="النطاق"><span class="muted">${scope}</span></td>
+            <td data-label="طريقة الحساب"><b>${amountText(r)}</b><small class="rule-sub">${r.calculation_type === "percentage" ? "نسبة مئوية" : "مبلغ ثابت"}</small></td>
+            <td data-label="شروط الطلب"><small>${conditions || "بدون شروط إضافية"}</small></td>
+            <td data-label="الأولوية"><b>${fmt.num(r.priority || 0)}</b></td>
+            <td data-label="الحالة">${Number(r.is_active) === 1 ? '<span class="badge ok">مفعّلة</span>' : '<span class="badge plain">متوقفة</span>'}</td>
+            <td class="t-actions"><div class="btn-row">
+              <button class="btn soft sm" data-edit="${r.id}">${icon("pencil", 15)} تعديل</button>
+              ${canManage ? `<button class="btn danger-soft xs icon" data-del="${r.id}" title="حذف">${icon("trash-2", 15)}</button>` : ""}
+            </div></td>
+          </tr>`;
+                }).join("") : `<tr><td colspan="7">${BS.emptyState("لا توجد قواعد مطابقة", "أضف قاعدة جديدة أو غيّر عوامل التصفية", "sliders-horizontal")}</td></tr>`;
+            }
+
+            function field(label, name, value = "", type = "text", extra = "") {
+                return `<div class="field"><label>${label}</label><input class="input" name="${name}" type="${type}" value="${esc(value ?? "")}" ${extra}></div>`;
+            }
+            function openEditor(rule = {}) {
+                if (!canManage) return toast("ليس لديك صلاحية إدارة قواعد التسعير", "bad");
+                const isEdit = !!rule.id;
+                const currentType = rule.rule_type || "shipping";
+                const d = BS.drawer({
+                    title: isEdit ? `تعديل القاعدة #${rule.id}` : "إضافة قاعدة تسعير",
+                    body: `
+          <form class="form" id="ruleForm">
+            <div class="form-grid">
+              <div class="field"><label>نوع القاعدة</label><select class="select" name="rule_type">
+                <option value="shipping" ${currentType === "shipping" ? "selected" : ""}>الشحن</option>
+                <option value="tax" ${currentType === "tax" ? "selected" : ""}>الضريبة</option>
+                <option value="discount" ${currentType === "discount" ? "selected" : ""}>الخصم</option>
+              </select></div>
+              <div class="field" id="stageField"><label>مرحلة الشحن</label><select class="select" name="shipping_stage">
+                <option value="1" ${Number(rule.shipping_stage || 1) === 1 ? "selected" : ""}>1 · السعودية ← اليمن</option>
+                <option value="2" ${Number(rule.shipping_stage) === 2 ? "selected" : ""}>2 · داخل اليمن</option>
+              </select></div>
+              <div class="field"><label>طريقة الحساب</label><select class="select" name="calculation_type">
+                <option value="fixed" ${rule.calculation_type !== "percentage" ? "selected" : ""}>مبلغ ثابت</option>
+                <option value="percentage" ${rule.calculation_type === "percentage" ? "selected" : ""}>نسبة مئوية</option>
+              </select></div>
+              ${field("المبلغ / النسبة", "amount", rule.amount ?? "", "number", 'min="0" step="0.01" required')}
+              ${field("دولة المنشأ", "origin_country", rule.origin_country)}
+              ${field("دولة الوجهة", "destination_country", rule.destination_country)}
+              ${field("المحافظة", "governorate", rule.governorate)}
+              ${field("المدينة", "city", rule.city)}
+              ${field("الحد الأدنى للطلب (ر.س)", "min_order_amount", rule.min_order_amount ?? 0, "number", 'min="0" step="0.01"')}
+              ${field("الحد الأعلى للطلب (ر.س)", "max_order_amount", rule.max_order_amount ?? "", "number", 'min="0" step="0.01"')}
+              <div class="field" id="freeField"><label>حد الشحن المجاني (ر.س)</label><input class="input" name="free_shipping_threshold" type="number" min="0" step="0.01" value="${esc(rule.free_shipping_threshold ?? "")}"></div>
+              ${field("كود الكوبون", "coupon_code", rule.coupon_code)}
+              ${field("الأولوية", "priority", rule.priority ?? 0, "number", 'step="1"')}
+              ${field("تاريخ بداية الصلاحية", "valid_from", rule.valid_from ? String(rule.valid_from).replace(" ", "T").slice(0, 16) : "", "datetime-local")}
+              ${field("تاريخ نهاية الصلاحية", "valid_until", rule.valid_until ? String(rule.valid_until).replace(" ", "T").slice(0, 16) : "", "datetime-local")}
+              <div class="field"><label>الحالة</label><select class="select" name="is_active">
+                <option value="1" ${rule.is_active == null || Number(rule.is_active) === 1 ? "selected" : ""}>مفعّلة</option>
+                <option value="0" ${Number(rule.is_active) === 0 ? "selected" : ""}>متوقفة</option>
+              </select></div>
+              <div class="field full"><label>ملاحظات</label><textarea class="textarea" name="notes" rows="3">${esc(rule.notes || "")}</textarea></div>
+            </div>
+            <p class="hint">تُطبّق القواعد وفق الأولوية، وتُستخدم العملة الأساسية SAR في قيم المبالغ.</p>
+          </form>`,
+                    footer: `<button class="btn" data-save>${icon("save", 16)} ${isEdit ? "حفظ التعديلات" : "إضافة القاعدة"}</button>`
+                });
+                const form = d.body.querySelector("#ruleForm");
+                const type = form.rule_type;
+                const stage = d.body.querySelector("#stageField");
+                const free = d.body.querySelector("#freeField");
+                function syncType() {
+                    stage.classList.toggle("hidden", type.value !== "shipping");
+                    free.classList.toggle("hidden", type.value !== "shipping");
+                }
+                type.addEventListener("change", syncType); syncType();
+                d.footer.querySelector("[data-save]").addEventListener("click", async (ev) => {
+                    if (!form.reportValidity()) return;
+                    const btn = ev.currentTarget; BS.busy(btn, true);
+                    const body = Object.fromEntries(new FormData(form).entries());
+                    ["amount", "min_order_amount", "max_order_amount", "free_shipping_threshold", "priority", "shipping_stage"].forEach(k => {
+                        if (body[k] !== undefined && body[k] !== "") body[k] = Number(body[k]);
+                    });
+                    ["max_order_amount", "free_shipping_threshold", "valid_from", "valid_until", "coupon_code", "origin_country", "destination_country", "governorate", "city", "notes"].forEach(k => {
+                        if (body[k] === "") body[k] = null;
+                    });
+                    try {
+                        await api(isEdit ? `/api/checkout/rules/${rule.id}` : "/api/checkout/rules", {method: isEdit ? "PUT" : "POST", body});
+                        toast(isEdit ? "تم تحديث القاعدة" : "تمت إضافة القاعدة", "ok"); d.close(); await load();
+                    } catch (e) {toast(e.message, "bad"); BS.busy(btn, false);}
+                });
+            }
+
+            async function load() {
+                rows.innerHTML = BS.skeletonRows(7, 5);
+                try {
+                    const result = await api("/api/checkout/rules");
+                    rules = result.rules || [];
+                    renderStats(); render();
+                } catch (e) {
+                    rows.innerHTML = `<tr><td colspan="7">${BS.emptyState(e.message, "تحقق من الاتصال والصلاحيات", "triangle-alert")}</td></tr>`;
+                }
+            }
+
+            stats.addEventListener("click", e => {
+                const b = e.target.closest("[data-kfilter]"); if (!b) return;
+                const v = b.dataset.kfilter;
+                if (v === "active") {document.getElementById("fActive").value = "1"; document.getElementById("fType").value = "";}
+                else if (v) {document.getElementById("fType").value = v; document.getElementById("fActive").value = "";}
+                else {document.getElementById("fType").value = ""; document.getElementById("fActive").value = "";}
+                render();
+            });
+            rows.addEventListener("click", async e => {
+                const edit = e.target.closest("[data-edit]")?.dataset.edit;
+                const del = e.target.closest("[data-del]")?.dataset.del;
+                if (edit) {const r = rules.find(x => String(x.id) === String(edit)); if (r) openEditor(r);}
+                if (del && await BS.confirm({title: `حذف القاعدة #${del}`, message: "سيتم حذف القاعدة نهائياً. لن يؤثر ذلك على لقطات حساب الطلبات السابقة.", okLabel: "حذف", danger: true})) {
+                    try {await api(`/api/checkout/rules/${del}`, {method: "DELETE"}); toast("تم حذف القاعدة", "ok"); load();}
+                    catch (err) {toast(err.message, "bad");}
+                }
+            });
+            document.getElementById("addBtn").addEventListener("click", () => openEditor());
+            document.getElementById("refreshBtn").addEventListener("click", load);
+            ["q", "fType", "fStage", "fActive"].forEach(id => document.getElementById(id).addEventListener(id === "q" ? "input" : "change", BS.debounce(render, 150)));
+            if (!canManage) document.getElementById("addBtn").classList.add("hidden");
+            await load();
+        });
+    </script>
+</body>
+
+</html>

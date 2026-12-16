@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>المنتجات · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+  <style>
+    .src {
+      font-size: .72rem;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 99px;
+      background: var(--neutral-soft);
+      color: var(--text-2);
+    }
+
+    .src.shein {
+      background: #111;
+      color: #fff;
+    }
+
+    .src.amazon {
+      background: #ff9900;
+      color: #111;
+    }
+
+    .src.aliexpress {
+      background: #e43225;
+      color: #fff;
+    }
+
+    .src.noon {
+      background: #feee00;
+      color: #111;
+    }
+
+    .old {
+      text-decoration: line-through;
+      color: var(--faint);
+      font-size: .8rem;
+      margin-inline-start: 6px;
+    }
+  </style>
+</head>
+
+<body data-page="products" data-title="المنتجات">
+  <div id="page" hidden>
+    <div class="page-head">
+      <div>
+        <h2>المنتجات</h2>
+        <p>إدارة الكتالوج والمخزون والأسعار — الأسعار تُدخل بالريال السعودي (عملة الإدخال)</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn ghost" id="sheinBtn" data-perm="products.manage" data-i="download">استيراد من SHEIN</button>
+        <button class="btn" id="addBtn" data-perm="products.manage" data-i="plus">منتج جديد</button>
+      </div>
+    </div>
+
+    <section class="kpis cols-3" id="stats"></section>
+
+    <section class="card">
+      <div class="toolbar">
+        <div class="search grow"><span data-i="search"></span><input class="input" id="q"
+            placeholder="بحث بالاسم أو SKU…"></div>
+        <select class="select" id="fCat" style="width:auto">
+          <option value="">كل الفئات</option>
+        </select>
+        <select class="select" id="fStore" style="width:auto">
+          <option value="">كل المتاجر</option>
+        </select>
+        <select class="select" id="fSource" style="width:auto">
+          <option value="">كل المصادر</option>
+          <option value="shein">SHEIN</option>
+          <option value="amazon">Amazon</option>
+          <option value="aliexpress">AliExpress</option>
+          <option value="noon">Noon</option>
+          <option value="unknown">محلي / غير محدد</option>
+        </select>
+        <select class="select" id="fStock" style="width:auto">
+          <option value="">كل المخزون</option>
+          <option value="in">متوفر</option>
+          <option value="low">منخفض (≤5)</option>
+          <option value="out">نفد</option>
+        </select>
+        <select class="select" id="fStatus" style="width:auto">
+          <option value="">كل الحالات</option>
+          <option value="active">منشور</option>
+          <option value="hidden">مخفي</option>
+          <option value="pending">بانتظار الاعتماد</option>
+        </select>
+        <div class="seg" id="view"><button data-v="table" class="active" data-i="list" title="جدول"></button><button
+            data-v="grid" data-i="layout-grid" title="بطاقات"></button></div>
+      </div>
+      <div id="list"></div>
+      <div
+        style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap">
+        <span class="muted" id="countLine"></span>
+        <button class="btn ghost sm hidden" id="moreBtn">عرض المزيد</button>
+      </div>
+    </section>
+  </div>
+  <script src="/js/app/shell.js"></script>
+  <script>
+    BS.ready.then(async () => {
+      const {api, esc, fmt, icon, img, toast} = BS;
+      const canManage = BS.can("products.manage");
+      document.querySelectorAll("[data-perm]").forEach((el) => !BS.can(el.dataset.perm) && el.remove());
+
+      const COLORS = [["أسود", "#111827"], ["أبيض", "#ffffff"], ["أحمر", "#dc2626"], ["أزرق", "#2563eb"], ["أخضر", "#16a34a"], ["أصفر", "#eab308"], ["رمادي", "#6b7280"], ["بني", "#92400e"], ["بيج", "#e7d3b0"], ["وردي", "#ec4899"], ["بنفسجي", "#7c3aed"], ["ذهبي", "#d4a017"], ["فضي", "#c0c0c0"], ["متعدد الألوان", "linear-gradient(90deg,#f00,#0f0,#00f)"]];
+      const SIZES = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "Free Size", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45"];
+      const SOURCES = {shein: "SHEIN", amazon: "Amazon", aliexpress: "AliExpress", alibaba: "Alibaba", noon: "Noon", temu: "Temu", trendyol: "Trendyol", unknown: "محلي"};
+
+      let products = [], cats = [], brands = [], stores = [];
+      let view = localStorage.getItem("bs_products_view") || "table";
+      let limit = 60;
+      const brandParam = BS.param("brand");
+      const listEl = document.getElementById("list");
+
+      const split = (v) => String(v || "").split(/[,،]/).map((x) => x.trim()).filter(Boolean);
+      const stockOf = (p) => Number(p.stock_quantity) || 0;
+      const statusOf = (p) => (p.approval_status === "pending" ? "pending" : p.is_active === 1 ? "active" : "hidden");
+
+      async function lookups() {
+        const [c, b, s] = await Promise.all([api("/api/categories").catch(() => []), api("/api/brands").catch(() => []), api("/api/stores").catch(() => [])]);
+        cats = c; brands = b; stores = s;
+        document.getElementById("fCat").insertAdjacentHTML("beforeend", cats.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join(""));
+        document.getElementById("fStore").insertAdjacentHTML("beforeend", stores.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join(""));
+      }
+
+      async function load() {
+        listEl.classList.add("is-refreshing");
+        if (!products.length) listEl.innerHTML = `<div class="skel" style="height:320px"></div>`;
+        try {
+          products = (await api("/api/admin/products")).products;
+          renderStats();
+          render();
+        } catch (e) {
+          listEl.innerHTML = BS.emptyState(e.message, "", "triangle-alert");
+        }
+        listEl.classList.remove("is-refreshing");
+      }
+
+      function renderStats() {
+        const active = products.filter((p) => p.is_active === 1);
+        const value = active.reduce((a, p) => a + (Number(p.price) || 0) * stockOf(p), 0);
+        const tiles = [
+          ["كل المنتجات", fmt.num(products.length), "package", "", ""],
+          ["منشورة", fmt.num(active.length), "circle-check", "ok", "active"],
+          ["بانتظار الاعتماد", fmt.num(products.filter((p) => p.approval_status === "pending").length), "hourglass", "warn", "pending"],
+          ["مخزون منخفض", fmt.num(active.filter((p) => stockOf(p) > 0 && stockOf(p) <= 5).length), "triangle-alert", "warn", "low"],
+          ["نفد مخزونها", fmt.num(active.filter((p) => stockOf(p) === 0).length), "ban", "bad", "out"],
+          ["قيمة المخزون", fmt.money(value, "ر.س"), "boxes", "", ""],
+        ];
+        document.getElementById("stats").innerHTML = tiles.map(([l, v, i, t, f]) => `
+      <button class="kpi link" style="text-align:right;border:1px solid var(--glass-border);font:inherit" data-f="${f}">
+        <div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${v}</div></button>`).join("");
+      }
+      document.getElementById("stats").addEventListener("click", (e) => {
+        const f = e.target.closest("[data-f]")?.dataset.f;
+        if (!f) return;
+        if (["low", "out"].includes(f)) {document.getElementById("fStock").value = f; document.getElementById("fStatus").value = "";}
+        else {document.getElementById("fStatus").value = f; document.getElementById("fStock").value = "";}
+        render();
+      });
+
+      function filtered() {
+        const q = document.getElementById("q").value.trim().toLowerCase();
+        const cat = document.getElementById("fCat").value, store = document.getElementById("fStore").value;
+        const src = document.getElementById("fSource").value, stock = document.getElementById("fStock").value, st = document.getElementById("fStatus").value;
+        return products.filter((p) => {
+          if (q && !`${p.name} ${p.sku || ""}`.toLowerCase().includes(q)) return false;
+          if (cat && String(p.category_id) !== cat) return false;
+          if (store && String(p.store_id) !== store) return false;
+          if (brandParam && String(p.brand_id) !== brandParam) return false;
+          if (src && (p.source_site || "unknown") !== src) return false;
+          const s = stockOf(p);
+          if (stock === "in" && s <= 0) return false;
+          if (stock === "low" && !(s > 0 && s <= 5)) return false;
+          if (stock === "out" && s !== 0) return false;
+          if (st && statusOf(p) !== st) return false;
+          return true;
+        });
+      }
+
+      const statusBadge = (p) => ({active: `<span class="badge ok">منشور</span>`, hidden: `<span class="badge">مخفي</span>`, pending: `<span class="badge warn">بانتظار الاعتماد</span>`})[statusOf(p)];
+      const stockBadge = (p) => {const s = stockOf(p); return `<span class="badge ${s === 0 ? "bad" : s <= 5 ? "warn" : "ok"} plain num">${fmt.num(s)}</span>`;};
+      const vidTag = (p) => (p.video_status === "ready" && p.video_key ? `<span class="badge accent plain">فيديو</span>` : "");
+      const srcChip = (p) => {const s = p.source_site || "unknown"; return `<span class="src ${esc(s)}">${esc(SOURCES[s] || s)}</span>`;};
+      const price = (p) => `<b class="num">${fmt.money(p.price, "ر.س")}</b>${p.compare_price && Number(p.compare_price) > Number(p.price) ? `<span class="old num">${fmt.num(p.compare_price)}</span>` : ""}`;
+      const actions = (p) => canManage ? `<div class="btn-row">
+      <button class="btn soft xs" data-edit="${p.id}">${icon("pencil", 14)} تعديل</button>
+      <button class="btn ghost xs icon" data-toggle="${p.id}" title="${p.is_active === 1 ? "إخفاء" : "نشر"}">${icon(p.is_active === 1 ? "eye" : "ban", 14)}</button>
+      <button class="btn danger-soft xs icon" data-del="${p.id}" title="حذف">${icon("trash-2", 14)}</button></div>` : "";
+
+      function render() {
+        const all = filtered();
+        const list = all.slice(0, limit);
+        document.getElementById("countLine").textContent = `${fmt.num(list.length)} من ${fmt.num(all.length)} منتج`;
+        document.getElementById("moreBtn").classList.toggle("hidden", all.length <= limit);
+        document.querySelectorAll("#view button").forEach((b) => b.classList.toggle("active", b.dataset.v === view));
+        if (!all.length) {
+          listEl.innerHTML = BS.emptyState("لا توجد منتجات مطابقة", canManage ? "أضف منتجاً جديداً أو غيّر عوامل التصفية" : "", "package");
+          return;
+        }
+        if (view === "grid") {
+          listEl.innerHTML = `<div class="p-grid">${list.map((p) => `
+        <article class="p-card">
+          <div class="p-img"><img src="${esc(img(p.main_image))}" alt="" loading="lazy"><div class="p-tags">${srcChip(p)}${vidTag(p)}${p.is_featured ? `<span class="badge accent plain">مميز</span>` : ""}</div></div>
+          <div class="p-body">
+            <div class="p-name">${esc(p.name)}</div>
+            <div class="muted" style="font-size:.78rem">${esc(p.category_name || "بدون فئة")}${p.store_name ? " · " + esc(p.store_name) : ""}</div>
+            <div class="p-foot"><span class="p-price">${price(p)}</span>${stockBadge(p)}</div>
+            <div class="p-foot">${statusBadge(p)}${actions(p)}</div>
+          </div>
+        </article>`).join("")}</div>`;
+        } else {
+          listEl.innerHTML = `<div class="table-wrap"><table class="table responsive"><thead><tr>
+        <th>المنتج</th><th>الفئة / الماركة</th><th>المتجر</th><th>المصدر</th><th>السعر</th><th>المخزون</th><th>الحالة</th><th></th></tr></thead><tbody>
+        ${list.map((p) => `<tr>
+          <td class="main" data-label="المنتج"><div class="cell-main"><img class="thumb" src="${esc(img(p.main_image))}" alt="" loading="lazy"><div style="min-width:0"><b class="truncate" style="max-width:260px">${esc(p.name)}</b><small class="ltr">${esc(p.sku || "—")}</small>${vidTag(p)}</div></div></td>
+          <td data-label="الفئة">${esc(p.category_name || "—")}<div class="muted" style="font-size:.78rem">${esc(p.brand_name || "")}</div></td>
+          <td data-label="المتجر">${esc(p.store_name || "—")}</td>
+          <td data-label="المصدر">${srcChip(p)}</td>
+          <td data-label="السعر">${price(p)}</td>
+          <td data-label="المخزون">${stockBadge(p)}</td>
+          <td data-label="الحالة">${statusBadge(p)}</td>
+          <td class="t-actions">${actions(p)}</td></tr>`).join("")}
+      </tbody></table></div>`;
+        }
+      }
+
+      /* ============================ اختيار فيديو المنتج ============================ */
+      const VIDEO_MAX_MB = 25, VIDEO_MAX_SEC = 60;
+
+      /** يقرأ مدة الفيديو من ملف محلي (ويرفض ما لا يستطيع المتصفح قراءته). */
+      function probeVideo(file) {
+        return new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(file);
+          const el = document.createElement("video");
+          el.preload = "metadata";
+          el.muted = true;
+          el.onloadedmetadata = () => {const d = el.duration; URL.revokeObjectURL(url); resolve(Number.isFinite(d) ? d : null);};
+          el.onerror = () => {URL.revokeObjectURL(url); reject(new Error("bad"));};
+          el.src = url;
+        });
+      }
+
+      function videoPicker(root, currentUrl) {
+        const st = {file: null, duration: null, removed: false, preview: null};
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = "video/mp4,video/webm";
+        input.hidden = true;
+
+        function draw() {
+          const src = st.preview || (!st.removed ? currentUrl : null);
+          root.innerHTML = src
+            ? `<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
+             <video src="${esc(src)}" controls muted playsinline preload="metadata" style="width:150px;max-height:270px;border-radius:12px;background:#000"></video>
+             <div class="btn-row" style="flex-direction:column;align-items:stretch;gap:8px">
+               <button class="btn soft xs" type="button" data-pick>${icon("upload", 14)} ${st.file || currentUrl ? "تغيير الفيديو" : "اختيار فيديو"}</button>
+               <button class="btn danger-soft xs" type="button" data-clear>${icon("trash-2", 14)} إزالة</button>
+               ${st.file ? `<small class="muted">${(st.file.size / 1048576).toFixed(1)}MB${st.duration ? " · " + Math.round(st.duration) + " ث" : ""}</small>` : ""}
+             </div></div>`
+            : `<button class="btn ghost" type="button" data-pick>${icon("upload", 16)} اختيار فيديو</button>`;
+          root.appendChild(input);
+        }
+
+        root.addEventListener("click", (e) => {
+          if (e.target.closest("[data-pick]")) input.click();
+          if (e.target.closest("[data-clear]")) {
+            if (st.preview) URL.revokeObjectURL(st.preview);
+            st.file = null; st.duration = null; st.preview = null;
+            if (currentUrl) st.removed = true;
+            draw();
+          }
+        });
+        input.addEventListener("change", async () => {
+          const file = input.files[0];
+          input.value = "";
+          if (!file) return;
+          if (!/^video\/(mp4|webm)$/.test(file.type)) {toast("الصيغة غير مدعومة: استخدم mp4 أو webm", "warn"); return;}
+          if (file.size > VIDEO_MAX_MB * 1048576) {toast(`الفيديو أكبر من ${VIDEO_MAX_MB}MB، اضغطه أولاً`, "warn"); return;}
+          let dur = null;
+          try {dur = await probeVideo(file);}
+          catch {toast("تعذرت معاينة الفيديو في هذا المتصفح (غالباً لأنه مصوّر بجوال حديث بجودة عالية). سيتم رفعه كما هو، وإن لم يعمل في التطبيق أعد تصديره بصيغة MP4 عادية.", "warn");}
+          if (dur && dur > VIDEO_MAX_SEC) {toast(`مدة الفيديو أطول من ${VIDEO_MAX_SEC} ثانية`, "warn"); return;}
+          if (st.preview) URL.revokeObjectURL(st.preview);
+          st.file = file; st.duration = dur; st.removed = false; st.preview = URL.createObjectURL(file);
+          draw();
+        });
+        draw();
+        return {file: () => st.file, duration: () => st.duration, removed: () => st.removed && !st.file};
+      }
+
+      /* ============================ نموذج المنتج ============================ */
+      function openForm(p = null, prefill = null) {
+        const v = p || prefill || {};
+        const m = BS.modal({
+          title: p ? `تعديل: ${p.name}` : "منتج جديد",
+          icon: p ? "pencil" : "plus",
+          size: "wide",
+          body: `<form class="form" id="pf" novalidate>
+        <div class="field full"><label>اسم المنتج <span class="req">*</span></label><input class="input" name="name" required value="${esc(v.name || "")}"></div>
+        <div class="field"><label>رمز المنتج (SKU)</label><input class="input ltr" name="sku" value="${esc(v.sku || "")}" placeholder="يُولَّد تلقائياً إن تُرك فارغاً"></div>
+        <div class="field"><label>المصدر</label><select class="select" name="source_site">${Object.entries(SOURCES).map(([k, l]) => `<option value="${k}" ${(v.source_site || "unknown") === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div class="field"><label>الفئة</label><div class="input-group"><select class="select" name="category_id"><option value="">— اختر —</option>${cats.map((c) => `<option value="${c.id}" ${v.category_id == c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select><button class="btn ghost icon" type="button" data-newcat title="فئة جديدة">${icon("plus", 16)}</button></div></div>
+        <div class="field"><label>الماركة</label><select class="select" name="brand_id"><option value="">— بدون —</option>${brands.map((b) => `<option value="${b.id}" ${v.brand_id == b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>
+        <div class="field"><label>المتجر</label><select class="select" name="store_id"><option value="">— المتجر الرئيسي —</option>${stores.map((s) => `<option value="${s.id}" ${v.store_id == s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></div>
+        <div class="field"><label>الكمية في المخزون</label><input class="input" type="number" min="0" name="stock_quantity" value="${esc(v.stock_quantity ?? 0)}"></div>
+        <div class="field"><label>السعر (ر.س) <span class="req">*</span></label><input class="input" type="number" min="0" step="0.01" name="price" value="${esc(v.price ?? "")}"></div>
+        <div class="field"><label>السعر قبل الخصم</label><input class="input" type="number" min="0" step="0.01" name="compare_price" value="${esc(v.compare_price ?? "")}"></div>
+        <div class="field"><label>سعر التكلفة</label><input class="input" type="number" min="0" step="0.01" name="cost_price" value="${esc(v.cost_price ?? "")}"><div class="hint">لا يظهر للعملاء</div></div>
+        <div class="field"><label>التقييم</label><select class="select" name="rating">${[5, 4, 3, 2, 1].map((r) => `<option value="${r}" ${(v.rating || 5) == r ? "selected" : ""}>${"★".repeat(r)}${"☆".repeat(5 - r)}</option>`).join("")}</select></div>
+        <div class="field full"><label>الألوان المتاحة</label><div id="colors"></div></div>
+        <div class="field full"><label>المقاسات المتاحة</label><div id="sizes"></div>
+          <div class="input-group" style="margin-top:8px;max-width:320px"><input class="input" id="customSize" placeholder="مقاس آخر…"><button class="btn ghost" type="button" id="addSize">إضافة</button></div></div>
+        <div class="field full"><label>الوصف</label><textarea class="textarea" name="description">${esc(v.description || "")}</textarea></div>
+        <div class="field full"><label>صورة المنتج</label><div id="dz"></div></div>
+        <div class="field full"><label>فيديو المنتج (ريلز)</label><div id="vid"></div>
+          <div class="hint">mp4 أو webm — حتى ${VIDEO_MAX_MB}MB ومدة لا تزيد عن ${VIDEO_MAX_SEC} ثانية. يفضّل فيديو عمودي 9:16 مضغوطاً (720p).</div></div>
+        <div class="field full btn-row" style="gap:18px">
+          <label class="switch"><input type="checkbox" name="is_active" ${!p || p.is_active === 1 ? "checked" : ""}> منشور في المتجر</label>
+          <label class="switch"><input type="checkbox" name="is_featured" ${v.is_featured ? "checked" : ""}> منتج مميز</label>
+          <label class="switch"><input type="checkbox" name="is_favorite_pick" ${v.is_favorite_pick ? "checked" : ""}> اختيار المحرر</label>
+        </div>
+      </form>`,
+          actions: [
+            {label: p ? "حفظ التغييرات" : "حفظ المنتج", icon: "save", onClick: (mm, btn) => save(mm, btn, p)},
+            {label: "إلغاء", kind: "ghost"},
+          ],
+        });
+        const f = m.body.querySelector("#pf");
+        const colorPick = BS.chips(m.body.querySelector("#colors"), COLORS.map(([c, hex]) => ({value: c, label: c, color: hex})), split(v.color || v.colors));
+        const sizeVals = split(v.sizes);
+        const sizeOpts = [...new Set([...SIZES, ...sizeVals])];
+        let sizePick = BS.chips(m.body.querySelector("#sizes"), sizeOpts, sizeVals);
+        m.body.querySelector("#addSize").addEventListener("click", () => {
+          const s = m.body.querySelector("#customSize").value.trim();
+          if (!s) return;
+          const cur = sizePick.get();
+          if (!sizeOpts.includes(s)) sizeOpts.push(s);
+          m.body.querySelector("#sizes").replaceWith(Object.assign(document.createElement("div"), {id: "sizes"}));
+          sizePick = BS.chips(m.body.querySelector("#sizes"), sizeOpts, [...cur, s]);
+          m.body.querySelector("#customSize").value = "";
+        });
+        const dz = BS.dropzone(m.body.querySelector("#dz"), v.main_image || null);
+        const vid = videoPicker(m.body.querySelector("#vid"), p && p.video_status === "ready" && p.video_key ? `/${p.video_key}` : null);
+        m.state = {f, colorPick: () => colorPick, sizePick: () => sizePick, dz, vid, prefillImage: prefill?.main_image};
+        m.body.querySelector("[data-newcat]").addEventListener("click", async () => {
+          const name = await BS.prompt({title: "فئة جديدة", label: "اسم الفئة", required: true});
+          if (!name) return;
+          try {
+            const r = await api("/api/categories", {method: "POST", body: {name}});
+            cats.unshift({id: r.id, name});
+            f.category_id.insertAdjacentHTML("afterbegin", `<option value="${r.id}">${esc(name)}</option>`);
+            f.category_id.value = r.id;
+            toast("تمت إضافة الفئة", "ok");
+          } catch (e) {toast(e.message, "bad");}
+        });
+      }
+
+      async function save(m, btn, p) {
+        const {f, dz, vid} = m.state;
+        if (!f.name.value.trim()) {toast("اسم المنتج مطلوب", "warn"); f.name.focus(); return false;}
+        if (f.price.value === "") {toast("السعر مطلوب", "warn"); f.price.focus(); return false;}
+        const fd = new FormData();
+        for (const k of ["name", "sku", "source_site", "category_id", "brand_id", "store_id", "stock_quantity", "price", "compare_price", "cost_price", "rating", "description"]) fd.append(k, f[k].value.trim());
+        fd.append("color", m.state.colorPick().get().join(","));
+        fd.append("sizes", m.state.sizePick().get().join(","));
+        for (const k of ["is_active", "is_featured", "is_favorite_pick"]) fd.append(k, f[k].checked ? "1" : "0");
+        if (dz.file()) fd.append("image_file", dz.file());
+        else if (!p && m.state.prefillImage) fd.append("image", m.state.prefillImage);
+        BS.busy(btn, true);
+        const saved = await api(p ? `/api/products/${p.id}` : "/api/products", {method: p ? "PUT" : "POST", form: fd});
+        const pid = p ? p.id : saved?.id;
+        // الفيديو بعد حفظ المنتج: رفع جديد أو حذف القديم. فشله لا يلغي حفظ المنتج.
+        let videoErr = null;
+        if (pid && vid.file()) {
+          try {
+            BS.busy(btn, true, "جاري رفع الفيديو…");
+            const vf = new FormData();
+            vf.append("video", vid.file());
+            if (vid.duration()) vf.append("duration", String(vid.duration()));
+            await api(`/api/products/${pid}/video`, {method: "PUT", form: vf});
+          } catch (e) {videoErr = e.message;}
+        } else if (pid && vid.removed() && p?.video_key) {
+          try {await api(`/api/products/${pid}/video`, {method: "DELETE"});} catch (e) {videoErr = e.message;}
+        }
+        if (videoErr) toast(`تم حفظ المنتج لكن فشل الفيديو: ${videoErr}`, "warn");
+        else toast(p ? "تم حفظ التغييرات" : "تمت إضافة المنتج", "ok");
+        load();
+      }
+
+      /* ============================ استيراد SHEIN ============================ */
+      function openShein() {
+        const m = BS.modal({
+          title: "استيراد منتج من SHEIN",
+          icon: "download",
+          body: `<div class="notice" style="margin-bottom:14px">${icon("info", 18)}<span>الصق رابط المنتج، وسيتم جلب الاسم والسعر والصورة والمقاسات تلقائياً لتراجعها قبل الحفظ.</span></div>
+        <div class="field"><label>رابط المنتج</label><input class="input ltr" id="surl" placeholder="https://www.shein.com/..."></div>`,
+          actions: [
+            {
+              label: "جلب البيانات", icon: "download", onClick: async (mm, btn) => {
+                const url = mm.body.querySelector("#surl").value.trim();
+                if (!url) {toast("أدخل الرابط", "warn"); return false;}
+                BS.busy(btn, true, "جاري الجلب…");
+                const r = await api("/api/shein/extract", {method: "POST", body: {product_url: url}});
+                const d = r.data;
+                openForm(null, {name: d.name, sku: d.sku, price: d.price ? Number(d.price) : "", color: d.color, sizes: (d.sizes || []).join(","), main_image: d.main_image, source_site: "shein", description: ""});
+              }
+            },
+            {label: "إلغاء", kind: "ghost"},
+          ],
+        });
+      }
+
+      listEl.addEventListener("click", async (e) => {
+        const id = (a) => e.target.closest(`[data-${a}]`)?.dataset[a];
+        const edit = id("edit"), del = id("del"), tog = id("toggle");
+        if (edit) openForm(products.find((p) => String(p.id) === edit));
+        if (tog) {
+          const p = products.find((x) => String(x.id) === tog);
+          try {
+            await api(`/api/products/${p.id}`, {method: "PUT", body: {is_active: p.is_active === 1 ? 0 : 1}});
+            toast(p.is_active === 1 ? "تم إخفاء المنتج" : "تم نشر المنتج", "ok");
+            load();
+          } catch (err) {toast(err.message, "bad");}
+        }
+        if (del) {
+          const p = products.find((x) => String(x.id) === del);
+          if (await BS.confirm({title: "حذف المنتج", message: `سيتم حذف "${p.name}" نهائياً.`, okLabel: "حذف", danger: true})) {
+            try {await api(`/api/products/${p.id}`, {method: "DELETE"}); toast("تم الحذف", "ok"); load();}
+            catch (err) {toast(err.message, "bad");}
+          }
+        }
+      });
+
+      ["fCat", "fStore", "fSource", "fStock", "fStatus"].forEach((id) => document.getElementById(id).addEventListener("change", () => {limit = 60; render();}));
+      document.getElementById("q").addEventListener("input", BS.debounce(() => {limit = 60; render();}, 200));
+      document.querySelectorAll("#view button").forEach((b) => b.addEventListener("click", () => {view = b.dataset.v; try {localStorage.setItem("bs_products_view", view);} catch { } render();}));
+      document.getElementById("moreBtn").addEventListener("click", () => {limit += 60; render();});
+      document.getElementById("addBtn")?.addEventListener("click", () => openForm());
+      document.getElementById("sheinBtn")?.addEventListener("click", openShein);
+      await lookups();
+      if (BS.param("stock")) document.getElementById("fStock").value = BS.param("stock");
+      if (BS.param("category")) document.getElementById("fCat").value = BS.param("category");
+      if (BS.param("store")) document.getElementById("fStore").value = BS.param("store");
+      if (BS.param("status")) document.getElementById("fStatus").value = BS.param("status");
+      await load();
+      if (BS.param("new") && canManage) openForm();
+      if (BS.param("edit")) {const p = products.find((x) => String(x.id) === BS.param("edit")); if (p) canManage ? openForm(p) : null;}
+    });
+  </script>
+</body>
+
+</html>

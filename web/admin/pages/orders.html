@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>الطلبات · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+
+<body data-page="orders" data-title="الطلبات">
+  <div id="page" hidden>
+    <div class="page-head">
+      <div>
+        <h2>إدارة الطلبات</h2>
+        <p>تابع الطلبات، عيّن الموظفين، وحدّث حالة التجهيز والتسليم</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn ghost" id="exportBtn" data-i="download">تصدير CSV</button>
+        <button class="btn ghost" id="refreshBtn" data-i="refresh-cw">تحديث</button>
+      </div>
+    </div>
+
+    <section class="kpis" id="stats"></section>
+
+    <section class="card flush">
+      <div style="padding:16px 16px 0">
+        <div class="toolbar">
+          <div class="search grow"><span data-i="search"></span><input class="input" id="q"
+              placeholder="بحث برقم الطلب، اسم العميل أو الهاتف…"></div>
+          <select class="select" id="fStatus" style="width:auto">
+            <option value="">كل الحالات</option>
+            <option value="pending">بانتظار</option>
+            <option value="processing">قيد التجهيز</option>
+            <option value="shipped">تم الشحن</option>
+            <option value="delivered">تم التسليم</option>
+            <option value="completed">مكتمل</option>
+            <option value="cancelled">ملغي</option>
+            <option value="rejected">مرفوض</option>
+          </select>
+          <select class="select" id="fEmployee" style="width:auto">
+            <option value="">كل الموظفين</option>
+            <option value="none">غير معيّن</option>
+          </select>
+          <div class="seg" id="fPeriod">
+            <button data-d="0" class="active">الكل</button><button data-d="1">اليوم</button><button data-d="7">7
+              أيام</button><button data-d="30">30 يوماً</button>
+          </div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="table responsive">
+          <thead>
+            <tr>
+              <th>الطلب</th>
+              <th>العميل</th>
+              <th>الدفع</th>
+              <th>الموظف</th>
+              <th>الإجمالي</th>
+              <th>الحالة</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div style="padding:12px 16px" class="muted" id="countLine"></div>
+    </section>
+  </div>
+  <script src="/js/app/shell.js"></script>
+  <script>
+    BS.ready.then(async () => {
+      const {api, esc, fmt, badge, icon, img, toast} = BS;
+      const canManage = BS.can("orders.manage");
+      const rows = document.getElementById("rows");
+      let orders = [];
+      let employees = [];
+      let days = 0;
+
+      // delivery_at مخزن UTC ("YYYY-MM-DD HH:MM:SS") ← قيمة datetime-local بتوقيت جهاز الإدارة
+      const toLocalInput = (v) => {
+        if (!v) return "";
+        const d = new Date(String(v).replace(" ", "T") + "Z");
+        if (Number.isNaN(d.getTime())) return "";
+        const p = (n) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+      };
+      const STATUSES = [["pending", "بانتظار"], ["processing", "قيد التجهيز"], ["shipped", "تم الشحن"], ["delivered", "تم التسليم"], ["completed", "مكتمل"], ["cancelled", "ملغي"], ["rejected", "مرفوض"]];
+      const fStatus = document.getElementById("fStatus");
+      const fEmp = document.getElementById("fEmployee");
+      if (BS.param("status")) fStatus.value = BS.param("status");
+      if (BS.param("unassigned")) fEmp.value = "none";
+
+      function address(a) {
+        if (!a) return "";
+        if (typeof a === "string") return a;
+        return [a.governorate, a.city, a.address, a.street].filter(Boolean).join("، ");
+      }
+
+      async function loadEmployees() {
+        if (!canManage) return;
+        try {
+          employees = (await api("/api/employees/options")).employees;
+          fEmp.insertAdjacentHTML("beforeend", employees.map((e) => `<option value="${e.id}">${esc(e.name)}</option>`).join(""));
+          if (BS.param("employee")) fEmp.value = BS.param("employee");
+        } catch { }
+      }
+
+      async function load() {
+        rows.innerHTML = BS.skeletonRows(7, 6);
+        try {
+          orders = await api("/api/orders");
+          renderStats();
+          render();
+          const open = BS.param("open");
+          if (open) openOrder(open);
+        } catch (e) {
+          rows.innerHTML = `<tr><td colspan="7">${BS.emptyState(e.message, "", "triangle-alert")}</td></tr>`;
+        }
+      }
+
+      function renderStats() {
+        const c = (s) => orders.filter((o) => s.includes(o.status)).length;
+        const sym = orders[0]?.currency_symbol || "";
+        const revenue = orders.filter((o) => !["cancelled", "rejected"].includes(o.status)).reduce((a, o) => a + (Number(o.total) || 0), 0);
+        const tiles = [
+          ["كل الطلبات", fmt.num(orders.length), "receipt", "", ""],
+          ["بانتظار", fmt.num(c(["pending"])), "hourglass", "warn", "pending"],
+          ["قيد التجهيز / الشحن", fmt.num(c(["processing", "shipped"])), "truck", "", "processing"],
+          ["مكتملة", fmt.num(c(["delivered", "completed"])), "circle-check", "ok", "delivered"],
+          ["ملغاة / مرفوضة", fmt.num(c(["cancelled", "rejected"])), "circle-x", "bad", "cancelled"],
+          ["الإيرادات", fmt.money(revenue, sym), "banknote", "ok", ""],
+        ];
+        document.getElementById("stats").innerHTML = tiles.map(([l, v, i, t, f]) => `
+      <button class="kpi link" style="text-align:right;border:1px solid var(--glass-border);font:inherit" data-filter="${f}">
+        <div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div>
+        <div class="k-value">${v}</div></button>`).join("");
+      }
+      document.getElementById("stats").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-filter]");
+        if (!b || !b.dataset.filter) return;
+        fStatus.value = b.dataset.filter;
+        render();
+      });
+
+      function filtered() {
+        const q = document.getElementById("q").value.trim().toLowerCase();
+        const st = fStatus.value;
+        const emp = fEmp.value;
+        const since = days ? Date.now() - days * 86400000 : 0;
+        return orders.filter((o) => {
+          if (st && o.status !== st) return false;
+          if (emp === "none" && o.employee_id) return false;
+          if (emp && emp !== "none" && String(o.employee_id) !== emp) return false;
+          if (since && (fmt.parseDate(o.created_at)?.getTime() || 0) < since) return false;
+          if (q && !(`#${o.id} ${o.id} ${o.client_name || ""} ${o.customer_phone || ""} ${o.transfer_number || ""}`.toLowerCase().includes(q))) return false;
+          return true;
+        });
+      }
+
+      function render() {
+        const list = filtered();
+        document.getElementById("countLine").textContent = `${fmt.num(list.length)} طلب معروض من أصل ${fmt.num(orders.length)}`;
+        rows.innerHTML = list.length
+          ? list.map((o) => `<tr>
+          <td class="main" data-label="الطلب"><div class="cell-main"><span class="k-icon" style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)">${icon("receipt", 18)}</span>
+            <div><b>#${o.id}</b><small>${fmt.datetime(o.created_at)} · ${o.shipping_type === "pickup" ? "استلام" : "توصيل"}</small></div></div></td>
+          <td data-label="العميل"><b>${esc(o.client_name || "عميل")}</b><div class="muted ltr" style="font-size:.8rem">${esc(o.customer_phone || "")}</div></td>
+          <td data-label="الدفع">${o.payment_type === "wallet" ? `<span class="chip">${icon("wallet", 14)} محفظة ${fmt.money(o.wallet_paid_amount)}${o.wallet_refunded ? " · مسترد" : ""}</span>` : o.transfer_number ? `<span class="chip">${icon("banknote", 14)} ${esc(o.transfer_number)}</span>` : `<span class="muted">—</span>`}${o.payment_sender_name ? `<div class="muted" style="font-size:.78rem">${esc(o.payment_sender_name)}</div>` : ""}</td>
+          <td data-label="الموظف">${o.assigned_employee ? `<span class="chip">${icon("user-round", 14)} ${esc(o.assigned_employee.name)}</span>` : `<span class="badge warn plain">غير معيّن</span>`}</td>
+          <td data-label="الإجمالي" class="num"><b>${fmt.money(o.total, esc(o.currency_symbol))}</b></td>
+          <td data-label="الحالة">${badge(o.status)}</td>
+          <td class="t-actions"><div class="btn-row">
+            <button class="btn soft sm" data-open="${o.id}">${icon("eye", 16)} فتح</button>
+            ${canManage ? `<button class="btn danger-soft xs icon" data-del="${o.id}" title="حذف">${icon("trash-2", 15)}</button>` : ""}
+          </div></td></tr>`).join("")
+          : `<tr><td colspan="7">${BS.emptyState("لا توجد طلبات مطابقة", "جرّب تغيير عوامل التصفية", "receipt")}</td></tr>`;
+      }
+
+      async function openOrder(id) {
+        let o;
+        try {
+          o = (await api(`/api/orders/${id}`)).order;
+        } catch (e) {
+          return toast(e.message, "bad");
+        }
+        const items = o.items || [];
+        const d = BS.drawer({
+          title: `طلب #${o.id}`,
+          body: `
+        <div class="btn-row" style="margin-bottom:14px">${badge(o.status)} <span class="chip">${icon("calendar", 14)} ${fmt.datetime(o.created_at)}</span></div>
+        <dl class="kv">
+          <dt>العميل</dt><dd>${esc(o.client_name || "—")}</dd>
+          <dt>الهاتف</dt><dd class="ltr">${esc(o.customer_phone || "—")} ${o.customer_phone ? `<a href="tel:${esc(o.customer_phone)}">${icon("phone", 14)}</a>` : ""}</dd>
+          <dt>العنوان</dt><dd>${esc(address(o.address_details) || "—")}</dd>
+          <dt>الشحن</dt><dd>${o.shipping_type === "pickup" ? "استلام من المتجر" : "توصيل للمنزل"}</dd>
+          <dt>طريقة الدفع</dt><dd>${o.payment_type === "wallet" ? `من المحفظة (${fmt.money(o.wallet_paid_amount)})${o.wallet_refunded ? " — تم الاسترداد للمحفظة" : ""}` : "تحويل بنكي"}</dd>
+          <dt>المُرسِل</dt><dd>${esc(o.payment_sender_name || "—")}</dd>
+          <dt>رقم الحوالة</dt><dd class="ltr">${esc(o.transfer_number || "—")}</dd>
+          ${o.payment_type !== "wallet" ? `<dt>حالة الحوالة</dt><dd>${{verified: "✅ مقبولة", rejected: "❌ مرفوضة", pending: "⏳ بانتظار المراجعة"}[o.payment_status] || "—"}${o.payment_note ? ` — ${esc(o.payment_note)}` : ""}</dd>` : ""}
+        </dl>
+           ${BS.user.role === "admin" && o.payment_type !== "wallet" && o.payment_status !== "verified" ? `<div class="btn-row" style="margin-top:10px">
+          <a class="btn soft xs" href="/admin/pages/payments.html?q=${o.id}">${icon("banknote", 14)} مراجعة الحوالة في صفحة الحوالات</a></div>` : ""}        <hr class="divider">
+        <h4 style="margin-bottom:10px">المنتجات (${items.length})</h4>
+        <div class="list">${items.map((i) => `<div class="list-row" style="padding:8px 0">
+          <img class="thumb sm" src="${esc(img(i.image))}" alt="" loading="lazy">
+          <div class="grow"><b class="truncate">${esc(i.product_name)}</b><small>الكمية: ${fmt.num(i.quantity)}</small></div>
+          <b class="num">${fmt.money(i.price * i.quantity)}</b></div>`).join("") || `<p class="muted">لا توجد عناصر</p>`}</div>
+        <div style="display:flex;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line);margin-top:8px"><b>الإجمالي</b><b style="font-size:1.15rem">${fmt.money(o.total, esc(o.currency_symbol))}</b></div>
+        ${canManage || (BS.user.type === "employee" && o.employee_id === BS.user.id) ? `
+        <hr class="divider">
+        <h4 style="margin-bottom:12px">تحديث الطلب</h4>
+        <form class="form" id="of">
+          <div class="field"><label>الحالة</label><select class="select" name="status">${STATUSES.map(([v, l]) => `<option value="${v}" ${o.status === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          ${canManage ? `<div class="field"><label>الموظف المسؤول</label><select class="select" name="employee_id"><option value="">— غير معيّن —</option>${employees.map((e) => `<option value="${e.id}" ${o.employee_id === e.id ? "selected" : ""}>${esc(e.name)}${e.position ? ` · ${esc(e.position)}` : ""}</option>`).join("")}</select></div>` : ""}
+          <div class="field"><label>موعد التسليم (التاريخ والساعة)</label><input class="input" type="datetime-local" name="delivery_at" value="${esc(toLocalInput(o.delivery_at))}">${o.delivery_time && !o.delivery_at ? `<small class="muted">الموعد السابق (نص): ${esc(o.delivery_time)}</small>` : ""}</div>
+          <div class="field full reason ${["cancelled", "rejected"].includes(o.status) ? "" : "hidden"}"><label>سبب الإلغاء / الرفض</label><input class="input" name="reject_reason" value="${esc(o.reject_reason || "")}"></div>
+          <div class="field full"><label>ملاحظات داخلية</label><textarea class="textarea" name="order_details">${esc(o.order_details || "")}</textarea></div>
+        </form>` : ""}`,
+          footer: canManage || (BS.user.type === "employee" && o.employee_id === BS.user.id) ? `<button class="btn" data-save>${icon("save", 16)} حفظ التحديث</button>` : "",
+        });
+        d.body.querySelectorAll("[data-pay]").forEach((b) => b.addEventListener("click", async () => {
+          const decision = b.dataset.pay;
+          let note = "";
+          if (decision === "reject") {
+            note = (prompt("سبب رفض الحوالة:") || "").trim();
+            if (!note) return;
+          }
+          try {await api(`/api/orders/${o.id}/payment`, {method: "PUT", body: {decision, note}}); toast(decision === "approve" ? "تم قبول الحوالة" : "تم رفض الحوالة", "ok"); d.close(); load();}
+          catch (e) {toast(e.message, "bad");}
+        }));
+        const f = d.body.querySelector("#of");
+        if (f) {
+          f.status.addEventListener("change", () => f.querySelector(".reason").classList.toggle("hidden", !["cancelled", "rejected"].includes(f.status.value)));
+          d.footer.querySelector("[data-save]").addEventListener("click", async (e) => {
+            const btn = e.currentTarget;
+            BS.busy(btn, true);
+            try {
+              const at = f.delivery_at.value ? new Date(f.delivery_at.value) : null;
+              const delivery_at = at ? at.toISOString() : "";
+              const delivery_time = at ? at.toLocaleString("ar-u-nu-latn", {weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit"}) : "";
+              const body = {status: f.status.value, delivery_time, delivery_at, order_details: f.order_details.value, reject_reason: f.reject_reason.value};
+              await api(`/api/orders/${o.id}/status`, {method: "PUT", body});
+              if (canManage && f.employee_id) {
+                await api(`/api/orders/${o.id}/assign`, {method: "PUT", body: {employee_id: f.employee_id.value || null, delivery_time, delivery_at, order_details: f.order_details.value}});
+              }
+              toast("تم تحديث الطلب", "ok");
+              d.close();
+              load();
+              BS.refreshCounts && BS.refreshCounts();
+            } catch (err) {
+              toast(err.message, "bad");
+              BS.busy(btn, false);
+            }
+          });
+        }
+      }
+
+      rows.addEventListener("click", async (e) => {
+        const open = e.target.closest("[data-open]")?.dataset.open;
+        const del = e.target.closest("[data-del]")?.dataset.del;
+        if (open) openOrder(open);
+        if (del && (await BS.confirm({title: `حذف الطلب #${del}`, message: "سيتم حذف الطلب وعناصره نهائياً. لا يمكن التراجع.", okLabel: "حذف", danger: true}))) {
+          try {
+            await api(`/api/orders/${del}`, {method: "DELETE"});
+            toast("تم حذف الطلب", "ok");
+            load();
+          } catch (err) {
+            toast(err.message, "bad");
+          }
+        }
+      });
+
+      document.getElementById("q").addEventListener("input", BS.debounce(render, 200));
+      fStatus.addEventListener("change", render);
+      fEmp.addEventListener("change", render);
+      document.querySelectorAll("#fPeriod button").forEach((b) => b.addEventListener("click", () => {
+        days = Number(b.dataset.d);
+        document.querySelectorAll("#fPeriod button").forEach((x) => x.classList.toggle("active", x === b));
+        render();
+      }));
+      document.getElementById("refreshBtn").addEventListener("click", load);
+      document.getElementById("exportBtn").addEventListener("click", () => BS.exportCsv("orders.csv", filtered().map((o) => ({
+        رقم_الطلب: o.id, التاريخ: o.created_at, العميل: o.client_name || "", الهاتف: o.customer_phone || "", الإجمالي: o.total,
+        الحالة: BS.statusLabel(o.status), الموظف: o.assigned_employee?.name || "", رقم_الحوالة: o.transfer_number || "", العنوان: address(o.address_details),
+      }))));
+
+      await loadEmployees();
+      load();
+    });
+  </script>
+</body>
+
+</html>

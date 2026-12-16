@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>العروض والمجموعات · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="offers" data-title="العروض والمجموعات">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>العروض والمجموعات</h2><p>العروض، الأكثر مبيعاً، الخصومات الحصرية، ووصل حديثاً — كما تظهر في التطبيق</p></div>
+    <div class="page-actions"><button class="btn" id="addBtn" data-i="plus">إضافة</button></div>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <section class="kpis" id="stats"></section>
+  <div id="list"></div>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, img, toast } = BS;
+  const KINDS = {
+    offers: { label: "العروض", icon: "badge-percent", api: "/api/offers", fk: "offer_id", discount: true, needProducts: true },
+    "best-sellers": { label: "الأكثر مبيعاً", icon: "flame", api: "/api/best-sellers", fk: "best_seller_id" },
+    "exclusive-discounts": { label: "خصومات حصرية", icon: "gift", api: "/api/exclusive-discounts", fk: "exclusive_discount_id", discount: true },
+    "new-arrivals": { label: "وصل حديثاً", icon: "sparkles", api: "/api/new-arrivals", fk: "new_arrival_id" },
+  };
+  let kind = BS.param("tab") && KINDS[BS.param("tab")] ? BS.param("tab") : "offers";
+  let items = [];
+  let allProducts = null;
+  const list = document.getElementById("list");
+
+  document.getElementById("tabs").innerHTML = Object.entries(KINDS).map(([k, v]) => `<button data-k="${k}">${icon(v.icon, 16)} ${v.label}</button>`).join("");
+  document.getElementById("tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-k]"); if (!b) return;
+    kind = b.dataset.k; history.replaceState(null, "", `?tab=${kind}`); load();
+  });
+
+  async function products() {
+    if (!allProducts) allProducts = await api("/api/products");
+    return allProducts;
+  }
+
+  async function load() {
+    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.k === kind));
+    document.getElementById("addBtn").lastChild.textContent = ` إضافة إلى ${KINDS[kind].label}`;
+    list.innerHTML = `<div class="skel" style="height:220px"></div>`;
+    try { items = await api(KINDS[kind].api); render(); }
+    catch (e) { list.innerHTML = `<div class="card">${BS.emptyState(e.message)}</div>`; }
+  }
+
+  function render() {
+    const K = KINDS[kind];
+    const prodCount = items.reduce((a, i) => a + (i.products?.length || 0), 0);
+    document.getElementById("stats").innerHTML = [
+      [`عدد ${K.label}`, fmt.num(items.length), K.icon, ""],
+      ["منتجات مضمّنة", fmt.num(prodCount), "package", "ok"],
+      ...(K.discount ? [["متوسط الخصم", fmt.pct(items.length ? Math.round(items.reduce((a, i) => a + (Number(i.discount_percentage) || 0), 0) / items.length) : 0), "percent", "warn"]] : []),
+    ].map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${v}</div></div>`).join("");
+    list.innerHTML = items.length ? `<div class="grid grid-2">${items.map((it) => `
+      <section class="card">
+        <div class="card-h">
+          <div><h3>${icon(K.icon, 18)} ${esc(it.title)}</h3><p>${esc(it.description || "بدون وصف")}</p></div>
+          ${K.discount ? `<span class="badge bad plain" style="font-size:.9rem">-${fmt.num(it.discount_percentage || 0)}%</span>` : ""}
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+          ${(it.products || []).slice(0, 8).map((p) => `<img class="thumb" title="${esc(p.name)}" src="${esc(img(p.image_url || p.main_image))}" alt="" loading="lazy">`).join("")}
+          ${(it.products || []).length > 8 ? `<span class="thumb" style="display:grid;place-items:center;font-weight:800">+${it.products.length - 8}</span>` : ""}
+          ${!(it.products || []).length ? `<span class="muted">لا توجد منتجات</span>` : ""}
+        </div>
+        <div class="btn-row" style="justify-content:space-between">
+          <span class="badge accent plain">${fmt.num((it.products || []).length)} منتج</span>
+          <div class="btn-row"><button class="btn soft sm" data-edit="${it.id}">${icon("pencil", 15)} تعديل</button><button class="btn danger-soft sm icon" data-del="${it.id}" title="حذف">${icon("trash-2", 15)}</button></div>
+        </div>
+      </section>`).join("")}</div>` : `<div class="card">${BS.emptyState(`لا توجد عناصر في ${K.label}`, "أضف أول عنصر وحدد منتجاته", K.icon)}</div>`;
+  }
+
+  async function openForm(it = null) {
+    const K = KINDS[kind];
+    const selected = new Set((it?.products || []).map((p) => String(p.id)));
+    const m = BS.modal({
+      title: it ? `تعديل: ${it.title}` : `إضافة إلى ${K.label}`, icon: K.icon, size: "wide",
+      body: `<form class="form" id="f">
+        <div class="field ${K.discount ? "" : "full"}"><label>العنوان <span class="req">*</span></label><input class="input" name="title" value="${esc(it?.title || "")}"></div>
+        ${K.discount ? `<div class="field"><label>نسبة الخصم %</label><input class="input" type="number" min="0" max="100" name="discount" value="${esc(it?.discount_percentage ?? "")}"></div>` : ""}
+        <div class="field full"><label>الوصف</label><input class="input" name="description" value="${esc(it?.description || "")}"></div>
+        <div class="field full"><label>المنتجات <span class="muted" id="selCount"></span></label>
+          <div class="toolbar" style="margin-bottom:8px"><div class="search grow"><span>${icon("search", 18)}</span><input class="input" id="pq" placeholder="ابحث في المنتجات…"></div>
+            <button type="button" class="btn ghost sm" id="onlySel">المحددة فقط</button><button type="button" class="btn ghost sm" id="clearSel">مسح التحديد</button></div>
+          <div id="pgrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;max-height:46vh;overflow:auto;padding:2px"><div class="skel" style="height:160px"></div></div>
+        </div></form>`,
+      actions: [{ label: "حفظ", icon: "save", onClick: async (mm, btn) => {
+        const f = mm.body.querySelector("#f");
+        if (!f.title.value.trim()) { toast("العنوان مطلوب", "warn"); return false; }
+        if (K.needProducts && !selected.size) { toast("اختر منتجاً واحداً على الأقل", "warn"); return false; }
+        const body = { title: f.title.value.trim(), description: f.description.value.trim(), product_ids: [...selected].map(Number) };
+        if (K.discount) body.discount_percentage = Number(f.discount.value) || 0;
+        BS.busy(btn, true);
+        await api(it ? `${K.api}?id=${it.id}` : K.api, { method: it ? "PUT" : "POST", body });
+        toast("تم الحفظ", "ok");
+        load();
+      } }, { label: "إلغاء", kind: "ghost" }],
+    });
+    let onlySel = false;
+    const grid = m.body.querySelector("#pgrid");
+    const ps = await products().catch(() => []);
+    const draw = () => {
+      const q = m.body.querySelector("#pq").value.trim().toLowerCase();
+      const rows = ps.filter((p) => (!q || p.name.toLowerCase().includes(q)) && (!onlySel || selected.has(String(p.id)))).slice(0, 300);
+      m.body.querySelector("#selCount").textContent = `(${selected.size} محدد)`;
+      grid.innerHTML = rows.map((p) => `<button type="button" data-p="${p.id}" style="text-align:right;border:2px solid ${selected.has(String(p.id)) ? "var(--accent)" : "var(--line)"};background:${selected.has(String(p.id)) ? "var(--accent-soft)" : "var(--glass-soft)"};border-radius:14px;padding:6px;cursor:pointer;font:inherit;color:inherit;position:relative">
+          <img src="${esc(img(p.image_url))}" alt="" loading="lazy" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px">
+          <div class="truncate" style="font-weight:700;font-size:.8rem;margin-top:4px">${esc(p.name)}</div>
+          <div class="muted num" style="font-size:.75rem">${fmt.money(p.price, esc(p.currency_symbol))}</div>
+          ${selected.has(String(p.id)) ? `<span style="position:absolute;top:10px;left:10px;background:var(--accent-2);color:#fff;border-radius:99px;width:22px;height:22px;display:grid;place-items:center">${icon("check", 14)}</span>` : ""}
+        </button>`).join("") || BS.emptyState("لا توجد منتجات مطابقة");
+    };
+    grid.addEventListener("click", (e) => { const b = e.target.closest("[data-p]"); if (!b) return; const id = b.dataset.p; selected.has(id) ? selected.delete(id) : selected.add(id); draw(); });
+    m.body.querySelector("#pq").addEventListener("input", BS.debounce(draw, 150));
+    m.body.querySelector("#onlySel").addEventListener("click", (e) => { onlySel = !onlySel; e.currentTarget.classList.toggle("soft", onlySel); draw(); });
+    m.body.querySelector("#clearSel").addEventListener("click", () => { selected.clear(); draw(); });
+    draw();
+  }
+
+  list.addEventListener("click", async (e) => {
+    const ed = e.target.closest("[data-edit]")?.dataset.edit, del = e.target.closest("[data-del]")?.dataset.del;
+    if (ed) openForm(items.find((i) => String(i.id) === ed));
+    if (del) {
+      const it = items.find((i) => String(i.id) === del);
+      if (!(await BS.confirm({ title: "حذف", message: `حذف "${it.title}"؟ لن تُحذف المنتجات نفسها.`, okLabel: "حذف", danger: true }))) return;
+      try { await api(`${KINDS[kind].api}?id=${it.id}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+    }
+  });
+  document.getElementById("addBtn").addEventListener("click", () => openForm());
+  load();
+});
+</script>
+</body>
+</html>

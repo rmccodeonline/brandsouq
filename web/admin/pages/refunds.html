@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>طلبات الاسترداد · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="refunds" data-title="طلبات الاسترداد">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>طلبات الاسترداد</h2><p>طلبات العملاء من التطبيق لإرجاع طلبات مستلمة واسترداد المبلغ</p></div>
+    <div class="page-actions"><button class="btn ghost" id="reload" data-i="refresh-cw">تحديث</button></div>
+  </div>
+  <section class="card" id="svc" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px">
+    <div><b>حالة خدمة الاسترداد في التطبيق:</b> <span id="svcState">…</span><div class="muted" id="svcHint" style="font-size:.82rem;margin-top:4px"></div></div>
+    <a class="btn soft sm" href="/admin/pages/settings.html#services" data-i="sliders-horizontal">تغيير من الإعدادات</a>
+  </section>
+  <section class="kpis" id="stats"></section>
+  <section class="card flush">
+    <div style="padding:16px 16px 0"><div class="toolbar">
+      <div class="search grow"><span data-i="search"></span><input class="input" id="q" placeholder="بحث برقم الطلب أو اسم العميل…"></div>
+      <div class="seg" id="fSt"><button data-s="" class="active">الكل</button><button data-s="pending">بانتظار</button><button data-s="approved">معتمد</button><button data-s="refunded">تم الرد</button><button data-s="rejected">مرفوض</button></div>
+    </div></div>
+    <div class="table-wrap"><table class="table responsive"><thead><tr><th>الطلب</th><th>العميل</th><th>السبب</th><th>المبلغ</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast, badge } = BS;
+  const LABELS = { pending: "بانتظار المراجعة", approved: "معتمد", refunded: "تم رد المبلغ", rejected: "مرفوض" };
+  let items = [], st = "";
+  const rows = document.getElementById("rows");
+  async function load() {
+    rows.innerHTML = BS.skeletonRows(7, 5);
+    api("/api/settings").then((s) => {
+      const on = s.refunds_enabled !== false;
+      document.getElementById("svcState").innerHTML = on ? badge("approved", "مفعّلة") : badge("rejected", "متوقفة");
+      document.getElementById("svcHint").textContent = on
+        ? "العملاء يستطيعون طلب الاسترداد خلال 7 أيام من الاستلام."
+        : `الاسترداد مخفي في التطبيق والطلبات الجديدة مرفوضة. رسالة العميل: ${s.refunds_disabled_notice || ""} — الطلبات السابقة تبقى قابلة للمراجعة هنا.`;
+    }).catch(() => {});
+    try { items = (await api("/api/admin/refund-requests")).refunds || []; render(); }
+    catch (e) { rows.innerHTML = `<tr><td colspan="7">${BS.emptyState(e.message)}</td></tr>`; }
+  }
+  function render() {
+    const c = (s) => items.filter((r) => r.status === s).length;
+    document.getElementById("stats").innerHTML = [["كل الطلبات", items.length, "undo-2", ""], ["بانتظار المراجعة", c("pending"), "hourglass", "warn"], ["معتمدة", c("approved"), "circle-check", ""], ["تم رد المبلغ", c("refunded"), "wallet", "ok"], ["مرفوضة", c("rejected"), "circle-x", "bad"]]
+      .map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${fmt.num(v)}</div></div>`).join("");
+    const q = document.getElementById("q").value.trim().toLowerCase();
+    const list = items.filter((r) => (!st || r.status === st) && (!q || `#${r.order_id} ${r.order_id} ${r.client_name || ""} ${r.client_phone || ""} ${r.reason}`.toLowerCase().includes(q)));
+    rows.innerHTML = list.length ? list.map((r) => `<tr>
+      <td class="main" data-label="الطلب"><b>طلب #${esc(r.order_id)}</b><div class="muted" style="font-size:.78rem">حالة الطلب: ${esc(r.order_status || "—")}</div></td>
+      <td data-label="العميل">${esc(r.client_name || "—")}<div class="muted ltr" style="font-size:.78rem">${esc(r.client_phone || r.client_email || "")}</div></td>
+      <td data-label="السبب"><div class="truncate" style="max-width:260px">${esc(r.reason)}</div></td>
+      <td data-label="المبلغ">${r.refund_amount != null ? fmt.money(r.refund_amount) : `<span class="muted">${fmt.money(r.order_total)} (الطلب)</span>`}</td>
+      <td data-label="الحالة">${badge(r.status, LABELS[r.status])}</td>
+      <td data-label="التاريخ">${fmt.ago(r.created_at)}</td>
+      <td class="t-actions"><button class="btn soft xs" data-open="${r.id}">${icon("eye", 14)} مراجعة</button></td></tr>`).join("")
+      : `<tr><td colspan="7">${BS.emptyState("لا توجد طلبات استرداد", "", "undo-2")}</td></tr>`;
+  }
+  function openRequest(r) {
+    const done = r.status === "refunded";
+    const d = BS.drawer({ title: `استرداد للطلب #${r.order_id}`, body: `
+      <div class="btn-row" style="margin-bottom:12px">${badge(r.status, LABELS[r.status])} <span class="chip">${fmt.datetime(r.created_at)}</span></div>
+      <dl class="kv" style="margin-bottom:14px">
+        <dt>العميل</dt><dd>${esc(r.client_name || "—")}</dd>
+        <dt>الهاتف</dt><dd class="ltr">${esc(r.client_phone || "—")}</dd>
+        <dt>إجمالي الطلب</dt><dd>${fmt.money(r.order_total)}</dd>
+        <dt>السبب</dt><dd>${esc(r.reason)}</dd>
+      </dl>
+      ${r.notes ? `<div class="card" style="background:var(--glass-soft);white-space:pre-wrap;line-height:1.9;margin-bottom:12px">${esc(r.notes)}</div>` : ""}
+      <a class="btn ghost sm" href="/admin/pages/orders.html?q=${encodeURIComponent(r.order_id)}" target="_blank">${icon("external-link", 14)} فتح الطلب</a>
+      <hr class="divider"><form class="form" id="rf">
+        <div class="field"><label>الحالة</label><select class="select" name="status" ${done ? "disabled" : ""}>${Object.entries(LABELS).map(([v, l]) => `<option value="${v}" ${r.status === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div class="field"><label>مبلغ الاسترداد</label><input class="input ltr" name="refund_amount" type="number" step="0.01" min="0" value="${r.refund_amount ?? r.order_total ?? ""}" ${done ? "disabled" : ""}></div>
+        <div class="field full"><label class="check"><input type="checkbox" name="refund_to_wallet" ${done ? "disabled" : ""}> إضافة المبلغ لمحفظة العميل عند اختيار «تم رد المبلغ»</label></div>
+        <div class="field full"><label>ملاحظة للعميل</label><textarea class="textarea" name="admin_note">${esc(r.admin_note || "")}</textarea></div>
+      </form>`,
+      footer: done ? "" : `<button class="btn" data-save>${icon("save", 16)} حفظ</button>` });
+    d.footer.querySelector("[data-save]")?.addEventListener("click", async (ev) => {
+      const f = d.body.querySelector("#rf");
+      const body = { status: f.status.value, refund_amount: f.refund_amount.value, admin_note: f.admin_note.value.trim(), refund_to_wallet: f.refund_to_wallet.checked };
+      if (body.status === "refunded" && body.refund_to_wallet && !(await BS.confirm({ title: "رد المبلغ للمحفظة", message: `سيُضاف ${fmt.money(body.refund_amount)} لمحفظة العميل ولا يمكن التراجع. متابعة؟`, okLabel: "تأكيد" }))) return;
+      BS.busy(ev.currentTarget, true);
+      try { const res = await api(`/api/admin/refund-requests/${r.id}`, { method: "PUT", body }); toast(res.message || "تم الحفظ", "ok"); d.close(); load(); BS.refreshCounts?.(); }
+      catch (e) { toast(e.message, "bad"); BS.busy(ev.currentTarget, false); }
+    });
+  }
+  rows.addEventListener("click", (e) => {
+    const id = e.target.closest("[data-open]")?.dataset.open;
+    if (id) openRequest(items.find((r) => String(r.id) === id));
+  });
+  document.getElementById("q").addEventListener("input", BS.debounce(render, 200));
+  document.getElementById("reload").addEventListener("click", load);
+  document.querySelectorAll("#fSt button").forEach((b) => b.addEventListener("click", () => { st = b.dataset.s; document.querySelectorAll("#fSt button").forEach((x) => x.classList.toggle("active", x === b)); render(); }));
+  load();
+});
+</script>
+</body>
+</html>

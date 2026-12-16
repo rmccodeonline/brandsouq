@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>الملف الشخصي · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+
+<body data-page="profile" data-title="الملف الشخصي">
+  <div id="page" hidden>
+    <div class="page-head">
+      <div>
+        <h2>الملف الشخصي</h2>
+        <p>بيانات حسابك، كلمة المرور، وتفضيلات العرض</p>
+      </div>
+    </div>
+    <div class="grid grid-12">
+      <section class="card span-4" style="text-align:center">
+        <div class="avatar" id="av"
+          style="width:88px;height:88px;border-radius:28px;font-size:2rem;margin:6px auto 12px"></div>
+        <h3 id="pName" style="font-size:1.2rem"></h3>
+        <p class="muted ltr" id="pUser"></p>
+        <div style="margin-top:10px" id="pRole"></div>
+        <hr class="divider">
+        <div class="label" style="text-align:right">المظهر</div>
+        <div class="seg" id="theme" style="width:100%"><button data-t="light" style="flex:1"
+            data-i="sun">فاتح</button><button data-t="dark" style="flex:1" data-i="moon">داكن</button><button
+            data-t="auto" style="flex:1" data-i="monitor">تلقائي</button></div>
+      </section>
+      <div class="span-8 stack">
+        <section class="card">
+          <div class="card-h">
+            <h3><span data-i="circle-user"></span> البيانات</h3>
+          </div>
+          <form class="form" id="pf">
+            <div class="field"><label>الاسم <span class="req">*</span></label><input class="input" name="name"></div>
+            <div class="field"><label>رقم التواصل</label><input class="input ltr" name="phone"></div>
+            <div class="field full"><button class="btn" type="submit" data-i="save">حفظ البيانات</button></div>
+          </form>
+        </section>
+        <section class="card">
+          <div class="card-h">
+            <div>
+              <h3><span data-i="key-round"></span> تغيير كلمة المرور</h3>
+              <p>سيتم تسجيل خروجك من الأجهزة الأخرى</p>
+            </div>
+          </div>
+          <form class="form" id="pw">
+            <div class="field full"><label>كلمة المرور الحالية</label><input class="input" type="password"
+                name="current" autocomplete="current-password"></div>
+            <div class="field"><label>كلمة المرور الجديدة</label><input class="input" type="password" name="next"
+                autocomplete="new-password">
+              <div class="strength"><span id="bar"></span></div>
+              <div class="hint">8 أحرف على الأقل، حروف وأرقام</div>
+            </div>
+            <div class="field"><label>تأكيد كلمة المرور</label><input class="input" type="password" name="confirm"
+                autocomplete="new-password"></div>
+            <div class="field full"><button class="btn" type="submit" data-i="lock">تغيير كلمة المرور</button></div>
+          </form>
+        </section>
+        <section class="card" id="permsCard">
+          <div class="card-h">
+            <h3><span data-i="shield-check"></span> صلاحياتي</h3>
+          </div>
+          <div class="opts" id="perms"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+  <script src="/js/app/shell.js"></script>
+  <script>
+    BS.ready.then(async () => {
+      const {api, esc, icon, toast} = BS;
+      const LABELS = {"dashboard.view": "الإحصائيات", "products.view": "عرض المنتجات", "products.manage": "إدارة المنتجات", "orders.view": "عرض الطلبات", "orders.manage": "إدارة الطلبات", "clients.view": "عرض العملاء", "clients.manage": "إدارة العملاء", "carts.view": "السلات", "wallet.view": "عرض المحافظ", "wallet.manage": "إدارة المحافظ", "marketing.manage": "التسويق", "merchants.manage": "التجار", "support.manage": "الدعم", "settings.manage": "الإعدادات", "employees.manage": "الموظفون", "system.manage": "النظام"};
+      const pf = document.getElementById("pf"), pw = document.getElementById("pw");
+      async function load() {
+        const {user} = await api("/api/profile");
+        document.getElementById("av").innerHTML =
+          `<img src="/assets/images/icon.png" alt="صورة المستخدم"
+        style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`;
+        document.getElementById("pName").textContent = user.name;
+        document.getElementById("pUser").textContent = user.username || user.email || "";
+        document.getElementById("pRole").innerHTML = BS.user.owner ? `<span class="badge accent">${icon("crown", 12)} الأدمن الرئيسي</span>` : user.role === "admin" ? `<span class="badge info">مدير</span>` : `<span class="badge">موظف</span>`;
+        pf.name.value = user.name || ""; pf.phone.value = user.phone || "";
+        if (user.role === "admin") document.getElementById("perms").innerHTML = `<span class="badge ok">كل الصلاحيات</span>`;
+        else document.getElementById("perms").innerHTML = (user.permissions || []).map((p) => `<span class="opt on">${esc(LABELS[p] || p)}</span>`).join("") || `<span class="muted">لا توجد صلاحيات</span>`;
+      }
+      pf.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = pf.querySelector("button"); BS.busy(btn, true);
+        try {const fd = new FormData(); fd.append("name", pf.name.value.trim()); fd.append("phone", pf.phone.value.trim()); await api("/api/profile", {method: "PUT", form: fd}); toast("تم حفظ البيانات", "ok"); load();} catch (err) {toast(err.message, "bad");}
+        BS.busy(btn, false);
+      });
+      pw.next.addEventListener("input", () => {
+        const v = pw.next.value; let s = 0;
+        if (v.length >= 8) s++; if (v.length >= 12) s++; if (/\d/.test(v) && /[A-Za-z؀-ۿ]/.test(v)) s++; if (/[^A-Za-z0-9؀-ۿ]/.test(v)) s++;
+        const bar = document.getElementById("bar"); bar.style.width = `${(s / 4) * 100}%`; bar.style.background = ["var(--bad)", "var(--bad)", "var(--warn)", "var(--ok)", "var(--ok)"][s];
+      });
+      pw.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (pw.next.value !== pw.confirm.value) return toast("كلمتا المرور غير متطابقتين", "warn");
+        const btn = pw.querySelector("button"); BS.busy(btn, true);
+        try {await api("/api/auth/change-password", {method: "POST", body: {current_password: pw.current.value, new_password: pw.next.value}}); pw.reset(); toast("تم تغيير كلمة المرور", "ok");} catch (err) {toast(err.message, "bad");}
+        BS.busy(btn, false);
+      });
+      const syncTheme = () => document.querySelectorAll("#theme button").forEach((b) => b.classList.toggle("active", b.dataset.t === BS.theme.get()));
+      document.getElementById("theme").addEventListener("click", (e) => {const b = e.target.closest("[data-t]"); if (b) {BS.theme.set(b.dataset.t); syncTheme();} });
+      syncTheme();
+      load().catch((e) => toast(e.message, "bad"));
+    });
+  </script>
+</body>
+
+</html>

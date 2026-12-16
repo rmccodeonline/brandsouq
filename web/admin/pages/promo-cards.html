@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>الكروت الإعلانية · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"></script>
+  <style>
+    .promo-preview-wrap{display:flex;justify-content:center;align-items:center;padding:12px;background:var(--surface-2,#f3f5f9);border:1px solid var(--border,#e5e7eb);border-radius:14px;min-height:190px}
+    .promo-preview{width:100%;max-width:520px;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#172554;box-shadow:0 8px 24px #0002}
+    .promo-preview svg{width:100%;height:100%}
+    .promo-file{direction:ltr;text-align:left;padding:12px;border:1px dashed var(--border,#aab2c0);border-radius:12px;width:100%;background:var(--surface,#fff)}
+    .promo-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    .promo-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+    .promo-status{font-size:.8rem;margin-top:8px}
+    .promo-thumb{aspect-ratio:16/9;background:linear-gradient(135deg,#102a56,#0d47a1);display:grid;place-items:center;color:#fff;overflow:hidden}
+    .promo-thumb .lottie-thumb{width:100%;height:100%}
+    .promo-thumb svg{width:100%;height:100%}
+  </style>
+</head>
+<body data-page="promo" data-title="الكروت الإعلانية">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>كروت Lottie الإعلانية</h2><p>ارفع ملف Lottie JSON واحداً لكل بطاقة؛ يدعم الحركة والرسوم الثابتة دون ملفات صور خارجية</p></div>
+    <div class="page-actions"><button class="btn" id="addBtn" data-i="plus">بطاقة جديدة</button></div>
+  </div>
+  <div id="list"></div>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(() => {
+  const { api, esc, icon, toast } = BS;
+  let items = [];
+  let previewAnimation = null;
+  const list = document.getElementById("list");
+  const MAX_JSON_BYTES = 1024 * 1024;
+
+  function parseLottie(raw) {
+    const value = JSON.parse(raw);
+    if (!value || typeof value !== "object" || Array.isArray(value) ||
+        typeof value.v !== "string" || !Number.isFinite(Number(value.fr)) || Number(value.fr) <= 0 ||
+        !Number.isFinite(Number(value.ip)) || !Number.isFinite(Number(value.op)) || Number(value.op) <= Number(value.ip) ||
+        !Number.isInteger(Number(value.w)) || !Number.isInteger(Number(value.h)) || Number(value.w) < 1 || Number(value.h) < 1 ||
+        !Array.isArray(value.layers) || value.layers.length > 500) {
+      throw new Error("الملف ليس Lottie JSON صالحاً أو تنقصه الحقول الأساسية (v, fr, ip, op, w, h, layers)");
+    }
+    for (const asset of value.assets || []) {
+      if (asset && typeof asset.p === "string" && asset.p && !asset.p.startsWith("data:image/")) {
+        throw new Error("يجب تضمين الصور داخل JSON وعدم استخدام روابط أو ملفات خارجية");
+      }
+    }
+    return value;
+  }
+
+  function destroyPreview() {
+    if (previewAnimation) { previewAnimation.destroy(); previewAnimation = null; }
+  }
+
+  function playPreview(container, animationData, loop = true) {
+    destroyPreview();
+    container.innerHTML = "";
+    if (!window.lottie) {
+      container.textContent = "تعذر تحميل مشغل Lottie. تحقق من الاتصال ثم أعد فتح المعاينة.";
+      return;
+    }
+    previewAnimation = window.lottie.loadAnimation({ container, renderer: "svg", loop, autoplay: true, animationData });
+  }
+
+  async function load() {
+    list.innerHTML = `<div class="skel" style="height:220px"></div>`;
+    try {
+      const response = await api("/api/promo-cards?all=true");
+      items = Array.isArray(response.results) ? response.results : [];
+      render();
+    } catch (e) { list.innerHTML = BS.emptyState(e.message); }
+  }
+
+  function render() {
+    if (!items.length) {
+      list.innerHTML = `<div class="card">${BS.emptyState("لا توجد بطاقات إعلانية", "ارفع أول ملف Lottie JSON", "megaphone")}</div>`;
+      return;
+    }
+    list.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">${items.map(c => `
+      <article class="p-card">
+        <div class="promo-thumb"><div class="lottie-thumb" id="promoThumb${Number(c.id)}"></div><div class="p-tags">${Number(c.is_active) ? `<span class="badge ok">منشور</span>` : `<span class="badge">مخفي</span>`}</div></div>
+        <div class="p-body">
+          <div class="p-name" style="min-height:auto">${esc(c.title || "بدون عنوان")}</div>
+          <div class="muted" style="font-size:.84rem">${esc(c.content || "")}</div>
+          <div class="p-foot"><span class="chip">${icon("link",14)} ${esc(c.button_text || "عرض الآن")}</span></div>
+          <div class="muted ltr truncate" style="font-size:.75rem">${esc(c.button_url || "")}</div>
+          <div class="promo-actions">
+            <button class="btn xs" data-edit="${c.id}">${icon("pencil",14)} تعديل</button>
+            <button class="btn ghost xs" data-toggle="${c.id}">${Number(c.is_active) ? "إخفاء" : "نشر"}</button>
+            <button class="btn danger-soft xs" data-del="${c.id}">${icon("trash-2",14)} حذف</button>
+          </div>
+        </div>
+      </article>`).join("")}</div>`;
+    for (const c of items) {
+      const host = document.getElementById(`promoThumb${Number(c.id)}`);
+      if (!host || !c.animation) { if (host) host.textContent = "ملف Lottie غير صالح أو بطاقة قديمة"; continue; }
+      if (window.lottie) window.lottie.loadAnimation({ container: host, renderer: "svg", loop: true, autoplay: true, animationData: c.animation });
+    }
+  }
+
+  function openForm(item = null) {
+    const modal = BS.modal({
+      title: item ? "تعديل بطاقة Lottie" : "إضافة بطاقة Lottie جديدة",
+      icon: "megaphone",
+      body: `<form class="form" id="promoForm">
+        <div class="field full"><label>عنوان البطاقة <span class="req">*</span></label><input class="input" name="title" maxlength="300" required value="${esc(item?.title || "")}"></div>
+        <div class="field full"><label>النص الوصفي</label><textarea class="textarea" name="content" maxlength="2000" style="min-height:65px">${esc(item?.content || "")}</textarea></div>
+        <div class="field"><label>نص الزر</label><input class="input" name="button_text" maxlength="100" value="${esc(item?.button_text || "عرض الآن")}"></div>
+        <div class="field"><label>رابط الزر <span class="req">*</span></label><input class="input ltr" name="button_url" maxlength="1000" required value="${esc(item?.button_url || "/")}" placeholder="/category/5 أو https://…"></div>
+        <div class="field full"><label>ملف Lottie JSON <span class="req">*</span></label><input class="promo-file" type="file" name="animation_file" accept=".json,application/json" ${item ? "" : "required"}><div class="muted" style="font-size:.78rem;margin-top:6px">اختر ملف JSON بصيغة Lottie. الحد الأقصى 1MB. الصور داخل الحركة يجب أن تكون مضمّنة بصيغة data:image.</div><div class="promo-meta muted" id="fileMeta">${item ? "اترك الحقل فارغاً للاحتفاظ بالحركة الحالية، أو اختر ملفاً جديداً." : "لم يتم اختيار ملف بعد."}</div></div>
+        <div class="field full"><label>معاينة الحركة</label><div class="promo-preview-wrap"><div class="promo-preview" id="promoPreview"></div></div><div class="promo-status muted" id="previewStatus">${item?.animation ? "الحركة الحالية محفوظة. اختر ملفاً جديداً لمعاينته." : "اختر ملف Lottie JSON لعرض المعاينة."}</div></div>
+      </form>`,
+      actions: [
+        { label: item ? "حفظ التعديلات" : "حفظ البطاقة", icon: "save", onClick: async (mm, btn) => {
+          const f = mm.body.querySelector("#promoForm");
+          if (!f.title.value.trim() || !f.button_url.value.trim()) { toast("العنوان ورابط الزر مطلوبان", "warn"); return false; }
+          let animationJson = "";
+          const file = f.animation_file.files?.[0];
+          if (file) {
+            if (file.size > MAX_JSON_BYTES) { toast("حجم الملف يتجاوز 1MB", "warn"); return false; }
+            try { animationJson = await file.text(); parseLottie(animationJson); }
+            catch (err) { toast(err.message || "ملف JSON غير صالح", "warn"); return false; }
+          } else if (!item) { toast("يرجى اختيار ملف Lottie JSON", "warn"); return false; }
+          const fd = new FormData();
+          fd.append("title", f.title.value.trim());
+          fd.append("content", f.content.value.trim());
+          fd.append("button_text", f.button_text.value.trim() || "عرض الآن");
+          fd.append("button_url", f.button_url.value.trim());
+          if (animationJson) fd.append("animation_json", animationJson);
+          if (item) fd.append("is_active", String(item.is_active ?? 1));
+          BS.busy(btn, true);
+          try {
+            await api(item ? `/api/promo-cards/${item.id}` : "/api/promo-cards", { method: item ? "PUT" : "POST", form: fd });
+            toast(item ? "تم تحديث البطاقة" : "تم حفظ البطاقة", "ok");
+            destroyPreview();
+            await load();
+          } catch (err) { toast(err.message || "تعذر حفظ البطاقة", "bad"); return false; }
+        } },
+        { label: "إلغاء", kind: "ghost", onClick: () => destroyPreview() }
+      ]
+    });
+
+    const form = modal.body.querySelector("#promoForm");
+    const preview = modal.body.querySelector("#promoPreview");
+    const status = modal.body.querySelector("#previewStatus");
+    const meta = modal.body.querySelector("#fileMeta");
+    if (item?.animation && window.lottie) playPreview(preview, item.animation, true);
+    form.animation_file.addEventListener("change", async () => {
+      const file = form.animation_file.files?.[0];
+      if (!file) return;
+      destroyPreview();
+      if (file.size > MAX_JSON_BYTES) { status.textContent = "حجم الملف يتجاوز 1MB"; return; }
+      try {
+        const raw = await file.text();
+        const animation = parseLottie(raw);
+        meta.textContent = `${file.name} · ${(file.size / 1024).toFixed(1)} KB`;
+        playPreview(preview, animation, true);
+        status.textContent = `Lottie JSON صالح · ${animation.w}×${animation.h} · ${animation.layers.length} طبقة`;
+        status.style.color = "var(--success,#16834a)";
+      } catch (err) {
+        status.textContent = err.message || "تعذر قراءة الملف";
+        status.style.color = "var(--danger,#c33)";
+      }
+    });
+  }
+
+  list.addEventListener("click", async (event) => {
+    const editId = event.target.closest("[data-edit]")?.dataset.edit;
+    const toggleId = event.target.closest("[data-toggle]")?.dataset.toggle;
+    const deleteId = event.target.closest("[data-del]")?.dataset.del;
+    if (editId) { const item = items.find(x => String(x.id) === String(editId)); if (item) openForm(item); return; }
+    if (toggleId) {
+      const item = items.find(x => String(x.id) === String(toggleId));
+      if (!item) return;
+      try {
+        const fd = new FormData();
+        fd.append("title", item.title || "");
+        fd.append("content", item.content || "");
+        fd.append("button_text", item.button_text || "عرض الآن");
+        fd.append("button_url", item.button_url || "");
+        fd.append("is_active", Number(item.is_active) ? "0" : "1");
+        await api(`/api/promo-cards/${item.id}`, { method: "PUT", form: fd });
+        toast(Number(item.is_active) ? "تم إخفاء البطاقة" : "تم نشر البطاقة", "ok");
+        await load();
+      } catch (err) { toast(err.message, "bad"); }
+      return;
+    }
+    if (deleteId && await BS.confirm({ title: "حذف البطاقة", message: "سيتم حذف البطاقة نهائياً من قائمة البطاقات.", okLabel: "حذف", danger: true })) {
+      try { await api(`/api/promo-cards/${deleteId}`, { method: "DELETE" }); toast("تم حذف البطاقة", "ok"); await load(); }
+      catch (err) { toast(err.message, "bad"); }
+    }
+  });
+
+  document.getElementById("addBtn").addEventListener("click", () => openForm());
+  load();
+});
+</script>
+</body>
+</html>

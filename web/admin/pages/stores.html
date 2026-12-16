@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>المتاجر · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+  <script src="/js/app/map-picker.js"></script>
+</head>
+<body data-page="stores" data-title="المتاجر">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>المتاجر</h2><p>متاجر الموردين التي تُنسب إليها المنتجات</p></div>
+    <div class="page-actions"><button class="btn" id="addBtn" data-i="plus">متجر جديد</button></div>
+  </div>
+  <section class="kpis" id="stats"></section>
+  <section class="card">
+    <div class="toolbar">
+      <div class="search grow"><span data-i="search"></span><input class="input" id="q" placeholder="بحث باسم المتجر…"></div>
+      <select class="select" id="fSup" style="width:auto"><option value="">كل الموردين</option></select>
+      <select class="select" id="fSt" style="width:auto"><option value="">كل الحالات</option><option value="active">نشط</option><option value="inactive">غير نشط</option><option value="pending">بانتظار</option><option value="suspended">موقوف</option></select>
+    </div>
+    <div id="list"></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, img, toast, badge } = BS;
+  let items = [], suppliers = [], offices = [];
+  const list = document.getElementById("list");
+  async function load() {
+    list.innerHTML = `<div class="skel" style="height:200px"></div>`;
+    try {
+      [items, suppliers, offices] = await Promise.all([
+        api("/api/stores"),
+        suppliers.length ? suppliers : api("/api/suppliers"),
+        api("/api/delivery/offices").then((r) => (r.offices || []).filter((o) => o.is_active)).catch(() => []),
+      ]);
+      const fs = document.getElementById("fSup");
+      if (fs.options.length === 1) fs.insertAdjacentHTML("beforeend", suppliers.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join(""));
+      render();
+    } catch (e) { list.innerHTML = BS.emptyState(e.message); }
+  }
+  function render() {
+    const c = (s) => items.filter((x) => (x.status || "active") === s).length;
+    document.getElementById("stats").innerHTML = [["كل المتاجر", items.length, "shopping-bag", ""], ["نشطة", c("active"), "circle-check", "ok"], ["بانتظار", c("pending"), "hourglass", "warn"], ["متوقفة", c("inactive") + c("suspended"), "ban", "bad"]]
+      .map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${fmt.num(v)}</div></div>`).join("");
+    const q = document.getElementById("q").value.trim().toLowerCase(), sup = document.getElementById("fSup").value, st = document.getElementById("fSt").value;
+    const rows = items.filter((s) => (!q || s.name.toLowerCase().includes(q)) && (!sup || String(s.supplier_id) === sup) && (!st || (s.status || "active") === st));
+    list.innerHTML = rows.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${rows.map((s) => `
+      <article class="card" style="padding:16px">
+        <div class="cell-main" style="margin-bottom:12px"><img class="thumb lg" src="${esc(img(s.logo))}" alt="" style="object-fit:contain;background:#fff;padding:4px"><div style="min-width:0"><b class="truncate">${esc(s.name)}</b><small>${esc(s.supplier_name || "بدون مورد")}</small><div style="margin-top:4px">${badge(s.status || "active")}</div></div></div>
+        <div class="muted" style="font-size:.82rem;display:grid;gap:4px">
+          ${s.phone ? `<span class="ltr">${icon("phone", 14)} ${esc(s.phone)}</span>` : ""}
+          ${s.domain ? `<a class="ltr" href="https://${esc(s.domain)}" target="_blank" rel="noopener">${icon("globe", 14)} ${esc(s.domain)}</a>` : ""}
+          ${s.address ? `<span>${icon("map-pin", 14)} ${esc(s.address)}</span>` : ""}
+          <span>${icon("truck", 14)} ${s.office_name ? `${esc(s.office_name)} · ${s.scope === "external" ? "خارجي" : "داخلي"}` : `<b style="color:var(--bad)">بلا مكتب شحن</b>`}${s.latitude == null ? ` · <b style="color:var(--bad)">بلا موقع</b>` : ""}</span>
+        </div>
+        <div class="btn-row" style="margin-top:12px"><button class="btn soft xs" data-edit="${s.id}" style="flex:1">${icon("pencil", 14)} تعديل</button><a class="btn ghost xs" href="/admin/products/index.html?store=${s.id}">${icon("package", 14)} المنتجات</a><button class="btn danger-soft xs icon" data-del="${s.id}">${icon("trash-2", 14)}</button></div>
+      </article>`).join("")}</div>` : BS.emptyState("لا توجد متاجر", "", "shopping-bag");
+  }
+  function openForm(s = null) {
+    const m = BS.modal({ title: s ? `تعديل: ${s.name}` : "متجر جديد", icon: "shopping-bag", size: "wide",
+      body: `<form class="form" id="f">
+        <div class="field"><label>اسم المتجر <span class="req">*</span></label><input class="input" name="name" value="${esc(s?.name || "")}"></div>
+        <div class="field"><label>المورد <span class="req">*</span></label><select class="select" name="supplier_id"><option value="">— اختر —</option>${suppliers.map((x) => `<option value="${x.id}" ${s?.supplier_id == x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
+        <div class="field"><label>الهاتف</label><input class="input ltr" name="phone" value="${esc(s?.phone || "")}"></div>
+        <div class="field"><label>الموقع الإلكتروني</label><input class="input ltr" name="domain" value="${esc(s?.domain || "")}" placeholder="example.com"></div>
+        <div class="field"><label>العنوان</label><input class="input" name="address" value="${esc(s?.address || "")}"></div>
+        <div class="field"><label>الحالة</label><select class="select" name="status">${[["active", "نشط"], ["inactive", "غير نشط"], ["pending", "بانتظار"], ["suspended", "موقوف"]].map(([v, l]) => `<option value="${v}" ${(s?.status || "active") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div class="field full"><label>مكتب الشحن <span class="req">*</span></label><select class="select" name="office_id"><option value="">— اختر المكتب —</option>${offices.map((o) => `<option value="${o.id}" ${s?.office_id == o.id ? "selected" : ""}>${esc(o.name)} · ${o.scope === "external" ? `خارجي${o.country ? " (" + esc(o.country) + ")" : ""}` : "داخلي"}</option>`).join("")}</select>
+          <div class="hint">${offices.length ? "نوع المتجر يتحدد من المكتب: مكتب داخلي = متجر داخل اليمن، مكتب خارجي = متجر خارج اليمن." : `لا توجد مكاتب بعد — <a href="/admin/pages/couriers.html#offices">أضف مكتباً</a> أولاً.`}</div></div>
+        <div class="field full"><label>موقع المتجر على الخريطة <span class="req">*</span></label><div id="mp"></div></div>
+        <div class="field full"><label>الشعار</label><div id="dz"></div></div></form>`,
+      actions: [{ label: "حفظ", icon: "save", onClick: async (mm, btn) => {
+        const f = mm.body.querySelector("#f");
+        if (!f.name.value.trim() || !f.supplier_id.value) { toast("الاسم والمورد مطلوبان", "warn"); return false; }
+        const loc = picker && picker.get();
+        if (!f.office_id.value) { toast("اختر مكتب الشحن", "warn"); return false; }
+        if (!loc) { toast("حدد موقع المتجر على الخريطة", "warn"); return false; }
+        const fd = new FormData();
+        ["name", "supplier_id", "phone", "domain", "address", "status", "office_id"].forEach((k) => fd.append(k, f[k].value.trim()));
+        fd.append("latitude", loc.lat);
+        fd.append("longitude", loc.lng);
+        if (dz.file()) fd.append("logo", dz.file());
+        BS.busy(btn, true);
+        await api(s ? `/api/stores/${s.id}` : "/api/stores", { method: s ? "PUT" : "POST", form: fd });
+        toast("تم الحفظ", "ok"); load();
+      } }, { label: "إلغاء", kind: "ghost" }] });
+    const dz = BS.dropzone(m.body.querySelector("#dz"), s?.logo || null);
+    let picker = null;
+    BSMap.picker(m.body.querySelector("#mp"), { lat: s?.latitude, lng: s?.longitude, height: 260 }).then((p) => (picker = p));
+  }
+  list.addEventListener("click", async (e) => {
+    const ed = e.target.closest("[data-edit]")?.dataset.edit, del = e.target.closest("[data-del]")?.dataset.del;
+    if (ed) openForm(items.find((x) => String(x.id) === ed));
+    if (del && (await BS.confirm({ title: "حذف المتجر", message: "حذف المتجر؟ المنتجات المرتبطة به ستبقى بدون متجر.", okLabel: "حذف", danger: true }))) {
+      try { await api(`/api/stores/${del}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+    }
+  });
+  document.getElementById("q").addEventListener("input", BS.debounce(render, 200));
+  ["fSup", "fSt"].forEach((id) => document.getElementById(id).addEventListener("change", render));
+  document.getElementById("addBtn").addEventListener("click", () => openForm());
+  load();
+});
+</script>
+</body>
+</html>

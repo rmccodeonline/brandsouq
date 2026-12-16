@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>قواعد التوصيل · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+  <script src="/js/app/map-picker.js"></script>
+  <style>
+    .tier-table input { min-width: 70px; }
+    .tier-table td { vertical-align: middle; }
+    .calc-out { display: grid; gap: 8px; margin-top: 12px; }
+    .calc-line { display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--glass-soft); border: 1px solid var(--line); }
+    .calc-line.total { background: var(--accent-soft); font-weight: 800; }
+    .calc-line.bad { background: var(--bad-soft, rgba(239, 68, 68, .12)); color: var(--bad); font-weight: 700; }
+    .sec-title { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
+    .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+    @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body data-page="delivery" data-title="قواعد التوصيل">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>قواعد التوصيل بالمسافة</h2><p>كل المبالغ بالريال السعودي، والتطبيق يحوّلها لعملة العميل. المسافة = الخط المباشر × معامل الطرق.</p></div>
+    <div class="page-actions">
+      <a class="btn ghost" href="/admin/pages/couriers.html#offices" data-i="building-2">المكاتب</a>
+      <button class="btn" id="save" data-i="save">حفظ الإعدادات</button>
+    </div>
+  </div>
+
+  <section class="card" style="margin-bottom:16px">
+    <div class="card-h"><div><h3>حالة النظام</h3><p>عند الإيقاف تُستخدم قواعد التسعير القديمة (المحافظة/المدينة). عند التفعيل يُحسب التوصيل بالمسافة لأي طلب له إحداثيات.</p></div>
+      <label class="switch"><input type="checkbox" id="enabled"> <span>مفعّل</span></label></div>
+    <div class="kpis" id="stats"></div>
+    <div class="notice warn" id="readiness" hidden style="margin-top:12px"></div>
+  </section>
+
+  <div class="two-col">
+    <section class="card">
+      <h3 class="sec-title"><span data-i="map-pin"></span> داخل اليمن</h3>
+      <p class="muted" style="margin:0 0 12px;font-size:.86rem">من موقع المتجر (أو مكتب الوصول) إلى موقع العميل. الشريحة الأولى برسوم صفر = توصيل مجاني للقريبين.</p>
+      <div class="table-wrap"><table class="table tier-table"><thead><tr><th>اسم الشريحة</th><th>حتى (كم)</th><th>رسوم ثابتة</th><th>لكل كم</th><th></th></tr></thead><tbody id="tiers"></tbody></table></div>
+      <div class="btn-row" style="margin:10px 0 16px"><button class="btn soft xs" id="addTier" data-i="plus">إضافة شريحة</button><button class="btn ghost xs" id="freeTier">إضافة شريحة مجانية للقريب</button></div>
+      <form class="form" id="cfg" onsubmit="return false">
+        <div class="field"><label>طريقة حساب المسافة</label><select class="select" name="routing">
+          <option value="osrm">المسافة الفعلية على الطرق (OSRM مجاني)</option>
+          <option value="estimate">تقدير: الخط المباشر × معامل الطرق</option></select>
+          <div class="hint">عند تعذّر خدمة الطرق يُستخدم التقدير تلقائياً حتى لا يتوقف الطلب.</div></div>
+        <div class="field"><label>معامل الطرق (للتقدير)</label><input class="input ltr" name="road_factor" type="number" step="0.05" min="1" max="3"><div class="hint">1.3 = الطريق أطول من الخط المباشر بـ 30%</div></div>
+        <div class="field full"><label>خادم OSRM (متقدم)</label><input class="input ltr" name="routing_url" maxlength="200" placeholder="https://router.project-osrm.org"><div class="hint">اتركه كما هو، أو ضع رابط خادم OSRM خاص بكم عند زيادة الطلبات.</div></div>
+        <div class="field"><label>أقصى مسافة للتوصيل (كم)</label><input class="input ltr" name="max_km" type="number" min="0" step="1"><div class="hint">0 = بلا حد. أبعد من ذلك تظهر رسالة "خارج النطاق".</div></div>
+        <div class="field"><label>أقل رسوم (ر.س)</label><input class="input ltr" name="min_fee" type="number" min="0" step="0.5"><div class="hint">لا تُطبق على الشريحة المجانية</div></div>
+        <div class="field"><label>أعلى رسوم (ر.س)</label><input class="input ltr" name="max_fee" type="number" min="0" step="0.5"><div class="hint">0 = بلا حد</div></div>
+        <div class="field"><label>التقريب للأعلى لأقرب (ر.س)</label><input class="input ltr" name="round_to" type="number" min="0" step="0.5"></div>
+        <div class="field"><label>توصيل مجاني إذا تجاوزت المنتجات (ر.س)</label><input class="input ltr" name="free_over_subtotal" type="number" min="0" step="1"><div class="hint">0 = معطل. يخص التوصيل الداخلي فقط.</div></div>
+        <div class="field"><label>طلب من عدة متاجر</label><select class="select" name="multi_store"><option value="max">رسوم أبعد متجر فقط</option><option value="sum">جمع رسوم كل المتاجر</option></select></div>
+        <div class="field"><label>مكتب منتجات الشركة</label><select class="select" name="default_office_id"></select><div class="hint">نقطة انطلاق المنتجات التي لا تتبع متجراً</div></div>
+      </form>
+    </section>
+
+    <section class="card">
+      <h3 class="sec-title"><span data-i="globe"></span> خارج اليمن</h3>
+      <p class="muted" style="margin:0 0 12px;font-size:.86rem">المرحلة 1: مبلغ ثابت من المكتب الخارجي إلى مكتب الوصول في اليمن (مرة واحدة لكل مكتب في الطلب). المرحلة 2: من مكتب الوصول إلى العميل حسب شرائح الداخل.</p>
+      <div class="table-wrap"><table class="table"><thead><tr><th>المكتب الخارجي</th><th>يصل إلى</th><th>رسوم المرحلة 1 (ر.س)</th><th></th></tr></thead><tbody id="ext"></tbody></table></div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:16px">
+    <h3 class="sec-title"><span data-i="truck"></span> حاسبة تجربة</h3>
+    <p class="muted" style="margin:0 0 12px;font-size:.86rem">تستخدم الإعدادات المعروضة الآن حتى قبل الحفظ. اختر نقطة الانطلاق ثم اضغط على الخريطة لتحديد موقع العميل.</p>
+    <div class="form" style="margin-bottom:12px">
+      <div class="field"><label>نقطة الانطلاق</label><select class="select" id="src"></select></div>
+      <div class="field"><label>قيمة المنتجات (ر.س)</label><input class="input ltr" id="sub" type="number" min="0" value="100"></div>
+    </div>
+    <div id="calcMap"></div>
+    <div class="calc-out" id="out"></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast } = BS;
+  const SAR = "ر.س";
+  let config = null, offices = [], stores = [], picker = null, srcMarker = null;
+  const f = document.getElementById("cfg");
+  const tiersEl = document.getElementById("tiers");
+  const money = (v) => fmt.money(Math.round((Number(v) || 0) * 100) / 100, SAR);
+  const pt = (o) => BSMap.valid(o.latitude, o.longitude);
+
+  function renderTiers() {
+    tiersEl.innerHTML = config.tiers.map((t, i) => `<tr data-i="${i}">
+      <td><input class="input" data-k="label" value="${esc(t.label || "")}" placeholder="مثال: داخل المدينة"></td>
+      <td><input class="input ltr" data-k="to_km" type="number" min="0" step="0.5" value="${t.to_km ?? ""}" placeholder="بلا حد"></td>
+      <td><input class="input ltr" data-k="base_fee" type="number" min="0" step="0.5" value="${t.base_fee}"></td>
+      <td><input class="input ltr" data-k="per_km" type="number" min="0" step="0.1" value="${t.per_km}"></td>
+      <td><button class="btn ghost xs" data-rm="${i}" ${config.tiers.length < 2 ? "disabled" : ""}>${icon("trash-2", 14)}</button></td></tr>`).join("");
+  }
+  function readTiers() {
+    return [...tiersEl.querySelectorAll("tr")].map((tr) => {
+      const g = (k) => tr.querySelector(`[data-k="${k}"]`).value.trim();
+      return { label: g("label"), to_km: g("to_km") === "" ? null : Number(g("to_km")), base_fee: Number(g("base_fee")) || 0, per_km: Number(g("per_km")) || 0 };
+    });
+  }
+  function readConfig() {
+    return {
+      enabled: document.getElementById("enabled").checked,
+      road_factor: f.road_factor.value, max_km: f.max_km.value, min_fee: f.min_fee.value, max_fee: f.max_fee.value,
+      round_to: f.round_to.value, free_over_subtotal: f.free_over_subtotal.value, multi_store: f.multi_store.value,
+      routing: f.routing.value, routing_url: f.routing_url.value.trim(),
+      default_office_id: f.default_office_id.value || null, tiers: readTiers(),
+    };
+  }
+  function fillForm() {
+    document.getElementById("enabled").checked = !!config.enabled;
+    for (const k of ["routing", "routing_url", "road_factor", "max_km", "min_fee", "max_fee", "round_to", "free_over_subtotal", "multi_store"]) f[k].value = config[k] ?? "";
+    const local = offices.filter((o) => o.scope === "local");
+    f.default_office_id.innerHTML = `<option value="">— لا يوجد —</option>` + local.map((o) => `<option value="${o.id}" ${config.default_office_id === o.id ? "selected" : ""}>${esc(o.name)}</option>`).join("");
+    renderTiers();
+  }
+  function renderStats(s) {
+    const items = [
+      ["المتاجر بموقع", `${fmt.num(s.stores_located || 0)} / ${fmt.num(s.stores || 0)}`, "store", s.stores && s.stores_located < s.stores ? "warn" : "ok"],
+      ["المتاجر بمكتب", `${fmt.num(s.stores_with_office || 0)} / ${fmt.num(s.stores || 0)}`, "building-2", s.stores && s.stores_with_office < s.stores ? "warn" : "ok"],
+      ["عناوين العملاء بموقع", `${fmt.num(s.addresses_located || 0)} / ${fmt.num(s.addresses || 0)}`, "map-pin", ""],
+      ["المكاتب", fmt.num(offices.length), "truck", ""],
+    ];
+    document.getElementById("stats").innerHTML = items.map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${v}</div></div>`).join("");
+    const problems = [];
+    if (!offices.some((o) => o.scope === "local" && o.is_active)) problems.push("لا يوجد مكتب داخلي مفعّل");
+    if (s.stores && s.stores_located < s.stores) problems.push(`${fmt.num(s.stores - s.stores_located)} متجر بلا موقع`);
+    if (s.stores && s.stores_with_office < s.stores) problems.push(`${fmt.num(s.stores - s.stores_with_office)} متجر بلا مكتب`);
+    if (!config.default_office_id) problems.push("لم يُحدد مكتب منتجات الشركة");
+    const r = document.getElementById("readiness");
+    r.hidden = !problems.length;
+    r.innerHTML = `<span class="ic">${icon("triangle-alert", 18)}</span><div>قبل التفعيل: ${problems.map(esc).join(" · ")}. الطلبات التي تنقصها الإحداثيات تُحسب بالقواعد القديمة.</div>`;
+  }
+  function renderExternal() {
+    const ext = offices.filter((o) => o.scope === "external");
+    document.getElementById("ext").innerHTML = ext.length ? ext.map((o) => `<tr>
+      <td><b>${esc(o.name)}</b><div class="muted" style="font-size:12px">${esc(o.country || "")}${o.is_active ? "" : " · موقوف"}</div></td>
+      <td>${esc(o.arrival_office_name || "—")}</td>
+      <td><input class="input ltr" style="max-width:120px" type="number" min="0" step="0.5" data-fee="${o.id}" value="${o.intl_fee ?? 0}"></td>
+      <td><button class="btn soft xs" data-savefee="${o.id}">${icon("check", 14)} حفظ</button></td></tr>`).join("")
+      : `<tr><td colspan="4">${BS.emptyState("لا توجد مكاتب خارجية", "أضفها من صفحة المكاتب واربطها بمكتب وصول داخلي", "globe")}</td></tr>`;
+  }
+  function renderSources() {
+    const opts = [];
+    for (const o of offices) if (pt(o)) opts.push(`<option value="o${o.id}">مكتب: ${esc(o.name)} · ${o.scope === "external" ? "خارجي" : "داخلي"}</option>`);
+    for (const s of stores) if (pt(s)) opts.push(`<option value="s${s.id}">متجر: ${esc(s.name)}${s.scope === "external" ? " · خارجي" : ""}</option>`);
+    document.getElementById("src").innerHTML = opts.length ? opts.join("") : `<option value="">لا توجد متاجر أو مكاتب بموقع</option>`;
+  }
+
+  /** يحدد نقطة انطلاق المرحلة الثانية ورسوم المرحلة الأولى للمصدر المختار — نفس منطق السيرفر */
+  function resolveSource() {
+    const v = document.getElementById("src").value;
+    if (!v) return null;
+    const byId = (id) => offices.find((o) => o.id === Number(id));
+    if (v[0] === "o") {
+      const o = byId(v.slice(1));
+      if (o.scope !== "external") return { name: o.name, from: pt(o), intl: null };
+      const a = byId(o.arrival_office_id);
+      return a && pt(a) ? { name: o.name, from: pt(a), via: a.name, intl: { name: o.name, fee: Number(o.intl_fee) || 0 } } : { error: "المكتب الخارجي غير مربوط بمكتب وصول له موقع" };
+    }
+    const s = stores.find((x) => x.id === Number(v.slice(1)));
+    const o = s.office_id ? byId(s.office_id) : null;
+    if (s.scope === "external" || o?.scope === "external") {
+      if (!o || o.scope !== "external") return { error: "المتجر الخارجي يحتاج مكتباً خارجياً" };
+      const a = byId(o.arrival_office_id);
+      return a && pt(a) ? { name: s.name, from: pt(a), via: a.name, intl: { name: o.name, fee: Number(o.intl_fee) || 0 } } : { error: "مكتب المتجر غير مربوط بمكتب وصول له موقع" };
+    }
+    return { name: s.name, from: pt(s), intl: null };
+  }
+
+  async function calc() {
+    const out = document.getElementById("out");
+    const src = resolveSource();
+    const map = picker && picker.map();
+    if (srcMarker) { srcMarker.remove(); srcMarker = null; }
+    if (picker) picker.drawRoute(null);
+    if (src?.from && picker) srcMarker = picker.addMarker(src.from, { color: "#d97706", title: src.via ? `مكتب الوصول: ${src.via}` : src.name });
+    const to = picker && picker.get();
+    if (!src) { out.innerHTML = ""; return; }
+    if (src.error) { out.innerHTML = `<div class="calc-line bad">${esc(src.error)}</div>`; return; }
+    if (!to) { out.innerHTML = `<div class="muted">اضغط على الخريطة لتحديد موقع العميل.</div>`; if (src.from && picker) picker.view(src.from, 12); return; }
+    try {
+      const r = await api("/api/admin/delivery/preview", { method: "POST", body: { from: src.from, to, subtotal: Number(document.getElementById("sub").value) || 0, config: readConfig() }, quiet: true });
+      const intl = src.intl ? src.intl.fee : 0;
+      const lines = [];
+      if (src.intl) lines.push(`<div class="calc-line"><span>المرحلة 1: ${esc(src.intl.name)} ← ${esc(src.via)}</span><b>${money(intl)}</b></div>`);
+      if (r.geometry) { picker.drawRoute(r.geometry); picker.fitTo([src.from, to]); }
+      const how = r.method === "road" ? `كم على الطرق${r.minutes ? ` · ≈ ${fmt.num(r.minutes)} دقيقة` : ""}` : "كم طريق (تقدير)";
+      lines.push(`<div class="calc-line"><span>المسافة: ${fmt.num(r.straight_km)} كم مباشر · ${fmt.num(r.road_km)} ${how}${r.tier?.label ? ` · شريحة "${esc(r.tier.label)}"` : ""}</span><span></span></div>`);
+      lines.push(`<div class="calc-line"><span>${src.intl ? "المرحلة 2: من مكتب الوصول إلى العميل" : "التوصيل من المتجر إلى العميل"}${r.free ? " (مجاني لتجاوز الحد)" : ""}</span><b>${money(r.fee)}</b></div>`);
+      if (r.out_of_range) lines.push(`<div class="calc-line bad">خارج نطاق التوصيل: ${fmt.num(r.road_km)} كم والحد ${fmt.num(Number(f.max_km.value))} كم. لن يتمكن العميل من إتمام الطلب.</div>`);
+      else lines.push(`<div class="calc-line total"><span>إجمالي التوصيل</span><b>${money(intl + r.fee)}</b></div>`);
+      out.innerHTML = lines.join("");
+    } catch (e) { out.innerHTML = `<div class="calc-line bad">${esc(e.message)}</div>`; }
+  }
+
+  async function load() {
+    const [c, o, s] = await Promise.all([
+      api("/api/admin/delivery/config"),
+      api("/api/delivery/offices").then((r) => r.offices || []),
+      api("/api/stores").catch(() => []),
+    ]);
+    config = c.config; offices = o; stores = Array.isArray(s) ? s : [];
+    fillForm(); renderStats(c.stats || {}); renderExternal(); renderSources();
+    if (!picker) {
+      picker = await BSMap.picker(document.getElementById("calcMap"), { height: 340, label: "اضغط على الخريطة أو ابحث لتحديد موقع العميل. الدبوس البرتقالي هو نقطة الانطلاق، والخط الأزرق هو مسار الطريق.", onChange: calc });
+    }
+    calc();
+  }
+
+  tiersEl.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-rm]");
+    if (!b) return;
+    config.tiers = readTiers(); config.tiers.splice(Number(b.dataset.rm), 1); renderTiers(); calc();
+  });
+  tiersEl.addEventListener("change", () => calc());
+  document.getElementById("addTier").addEventListener("click", () => { config.tiers = readTiers(); config.tiers.push({ label: "", to_km: null, base_fee: 0, per_km: 1 }); renderTiers(); });
+  document.getElementById("freeTier").addEventListener("click", () => {
+    config.tiers = readTiers();
+    if (config.tiers[0] && !config.tiers[0].base_fee && !config.tiers[0].per_km) return toast("الشريحة الأولى مجانية بالفعل", "info");
+    config.tiers.unshift({ label: "قريب (مجاني)", to_km: 3, base_fee: 0, per_km: 0 });
+    renderTiers(); calc();
+  });
+  f.addEventListener("change", () => calc());
+  document.getElementById("src").addEventListener("change", calc);
+  document.getElementById("sub").addEventListener("change", calc);
+  document.getElementById("ext").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-savefee]");
+    if (!b) return;
+    const id = Number(b.dataset.savefee);
+    const v = document.querySelector(`[data-fee="${id}"]`).value;
+    try {
+      BS.busy(b, true);
+      toast((await api(`/api/admin/delivery/offices/${id}/fee`, { method: "PUT", body: { intl_fee: v } })).message, "ok");
+      const o = offices.find((x) => x.id === id); if (o) o.intl_fee = Number(v);
+      calc();
+    } catch (err) { toast(err.message, "bad"); } finally { BS.busy(b, false); }
+  });
+  document.getElementById("save").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const body = readConfig();
+    const t = body.tiers;
+    if (t.filter((x) => x.to_km === null).length > 1) return toast("شريحة واحدة فقط يمكن أن تكون بلا حد", "warn");
+    if (new Set(t.map((x) => x.to_km)).size !== t.length) return toast("لا تكرر نفس المسافة في شريحتين", "warn");
+    if (body.enabled && !config.enabled && !(await BS.confirm({ title: "تفعيل التوصيل بالمسافة", message: "سيتغير حساب رسوم التوصيل لكل الطلبات الجديدة التي لها إحداثيات. متابعة؟", okLabel: "تفعيل" }))) return;
+    try {
+      BS.busy(btn, true);
+      const r = await api("/api/admin/delivery/config", { method: "PUT", body: { config: body } });
+      toast(r.message, "ok");
+      await load();
+    } catch (err) { toast(err.message, "bad"); } finally { BS.busy(btn, false); }
+  });
+  try { await load(); } catch (e) { toast(e.message, "bad"); }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>الموردون · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="suppliers" data-title="الموردون">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>الموردون</h2><p>بيانات الموردين أصحاب المتاجر — لتفعيل دخولهم كتجار استخدم صفحة "التجار والاعتماد"</p></div>
+    <div class="page-actions"><a class="btn ghost" href="/admin/pages/merchants.html?tab=all" data-i="store">حسابات التجار</a><button class="btn" id="addBtn" data-i="plus">مورد جديد</button></div>
+  </div>
+  <section class="card flush">
+    <div style="padding:16px 16px 0"><div class="toolbar"><div class="search grow"><span data-i="search"></span><input class="input" id="q" placeholder="بحث بالاسم أو الشركة أو الهاتف…"></div></div></div>
+    <div class="table-wrap"><table class="table responsive"><thead><tr><th>المورد</th><th>الشركة</th><th>التواصل</th><th>الحالة</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast, badge } = BS;
+  let items = [];
+  const rows = document.getElementById("rows");
+  async function load() {
+    rows.innerHTML = BS.skeletonRows(5, 5);
+    try { items = await api("/api/suppliers"); render(); } catch (e) { rows.innerHTML = `<tr><td colspan="5">${BS.emptyState(e.message)}</td></tr>`; }
+  }
+  function render() {
+    const q = document.getElementById("q").value.trim().toLowerCase();
+    const list = items.filter((s) => !q || `${s.name} ${s.company_name || ""} ${s.phone || ""} ${s.email || ""}`.toLowerCase().includes(q));
+    rows.innerHTML = list.length ? list.map((s) => `<tr>
+      <td class="main" data-label="المورد"><div class="cell-main"><span class="avatar">${esc((s.name || "?")[0])}</span><div><b>${esc(s.name)}</b><small>منذ ${fmt.date(s.created_at)}</small></div></div></td>
+      <td data-label="الشركة">${esc(s.company_name || "—")}</td>
+      <td data-label="التواصل"><div class="ltr">${esc(s.phone || "—")}</div><div class="muted ltr" style="font-size:.8rem">${esc(s.email || "")}</div></td>
+      <td data-label="الحالة">${badge(s.status || "active")}</td>
+      <td class="t-actions"><div class="btn-row"><button class="btn soft xs" data-edit="${s.id}">${icon("pencil", 14)} تعديل</button><button class="btn danger-soft xs icon" data-del="${s.id}">${icon("trash-2", 14)}</button></div></td></tr>`).join("")
+      : `<tr><td colspan="5">${BS.emptyState("لا يوجد موردون", "", "building-2")}</td></tr>`;
+  }
+  function openForm(s = null) {
+    BS.modal({ title: s ? `تعديل: ${s.name}` : "مورد جديد", icon: "building-2",
+      body: `<form class="form" id="f">
+        <div class="field"><label>الاسم <span class="req">*</span></label><input class="input" name="name" value="${esc(s?.name || "")}"></div>
+        <div class="field"><label>اسم الشركة</label><input class="input" name="company_name" value="${esc(s?.company_name || "")}"></div>
+        <div class="field"><label>الهاتف <span class="req">*</span></label><input class="input ltr" name="phone" value="${esc(s?.phone || "")}"></div>
+        <div class="field"><label>البريد</label><input class="input ltr" type="email" name="email" value="${esc(s?.email || "")}"></div></form>`,
+      actions: [{ label: "حفظ", icon: "save", onClick: async (m, btn) => {
+        const f = m.body.querySelector("#f");
+        const body = Object.fromEntries(["name", "company_name", "phone", "email"].map((k) => [k, f[k].value.trim()]));
+        if (!body.name || !body.phone) { toast("الاسم والهاتف مطلوبان", "warn"); return false; }
+        BS.busy(btn, true);
+        await api(s ? `/api/suppliers/${s.id}` : "/api/suppliers", { method: s ? "PUT" : "POST", body });
+        toast("تم الحفظ", "ok"); load();
+      } }, { label: "إلغاء", kind: "ghost" }] });
+  }
+  rows.addEventListener("click", async (e) => {
+    const ed = e.target.closest("[data-edit]")?.dataset.edit, del = e.target.closest("[data-del]")?.dataset.del;
+    if (ed) openForm(items.find((x) => String(x.id) === ed));
+    if (del && (await BS.confirm({ title: "حذف المورد", message: "سيتم حذف المورد وإنهاء جلسات حسابه كتاجر.", okLabel: "حذف", danger: true }))) {
+      try { await api(`/api/suppliers/${del}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+    }
+  });
+  document.getElementById("q").addEventListener("input", BS.debounce(render, 200));
+  document.getElementById("addBtn").addEventListener("click", () => openForm());
+  load();
+});
+</script>
+</body>
+</html>

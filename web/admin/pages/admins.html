@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>المدراء · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="admins" data-title="المدراء">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>المدراء</h2><p>حسابات الإدارة الكاملة — يديرها الأدمن الرئيسي فقط</p></div>
+    <div class="page-actions"><button class="btn" id="addBtn" data-i="user-plus">مدير جديد</button></div>
+  </div>
+  <div class="notice" style="margin-bottom:16px"><span data-i="crown"></span><span>المدير يملك كل الصلاحيات. للحسابات المحدودة استخدم <a href="/admin/pages/employees.html">الموظفين والصلاحيات</a>. الأدمن الرئيسي وحده يستطيع إنشاء المدراء وإيقافهم ونقل الملكية.</span></div>
+  <section class="card flush">
+    <div class="table-wrap"><table class="table responsive"><thead><tr><th>المدير</th><th>اسم المستخدم</th><th>الحالة</th><th>آخر دخول</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast, badge } = BS;
+  let items = [];
+  const rows = document.getElementById("rows");
+  async function load() {
+    rows.innerHTML = BS.skeletonRows(5, 3);
+    try { items = (await api("/api/admin/admins")).admins; render(); } catch (e) { rows.innerHTML = `<tr><td colspan="5">${BS.emptyState(e.message)}</td></tr>`; }
+  }
+  function render() {
+    rows.innerHTML = items.map((a) => `<tr>
+      <td class="main" data-label="المدير"><div class="cell-main"><span class="avatar">${esc((a.name || "?")[0])}</span><div><b>${esc(a.name)} ${a.id === BS.user.id ? `<span class="badge info plain">أنت</span>` : ""}</b><small class="ltr">${esc(a.email || "")}</small></div></div></td>
+      <td data-label="اسم المستخدم" class="ltr">${esc(a.username)}</td>
+      <td data-label="الحالة">${a.is_owner ? `<span class="badge accent">${icon("crown", 12)} الأدمن الرئيسي</span>` : badge(a.status)}</td>
+      <td data-label="آخر دخول">${fmt.ago(a.last_login_at)}</td>
+      <td class="t-actions"><div class="btn-row">
+        <button class="btn soft xs" data-pw="${a.id}">${icon("key-round", 14)} كلمة المرور</button>
+        ${!a.is_owner ? `${a.status === "active" ? `<button class="btn ghost xs" data-st="suspended" data-id="${a.id}">${icon("ban", 14)} إيقاف</button>` : `<button class="btn ok xs" data-st="active" data-id="${a.id}">تفعيل</button>`}
+          <button class="btn ghost xs" data-owner="${a.id}" title="نقل الملكية">${icon("crown", 14)}</button>
+          <button class="btn danger-soft xs icon" data-del="${a.id}">${icon("trash-2", 14)}</button>` : ""}
+      </div></td></tr>`).join("");
+  }
+  const find = (id) => items.find((a) => String(a.id) === String(id));
+  function openNew() {
+    BS.modal({ title: "مدير جديد", icon: "user-plus",
+      body: `<form class="form" id="f">
+        <div class="field"><label>الاسم <span class="req">*</span></label><input class="input" name="name"></div>
+        <div class="field"><label>اسم المستخدم <span class="req">*</span></label><input class="input ltr" name="username" autocomplete="off"></div>
+        <div class="field"><label>البريد</label><input class="input ltr" type="email" name="email"></div>
+        <div class="field"><label>كلمة المرور <span class="req">*</span></label><input class="input ltr" name="password" autocomplete="new-password"><div class="hint">8 أحرف على الأقل بحروف وأرقام</div></div></form>`,
+      actions: [{ label: "إنشاء", icon: "save", onClick: async (m, btn) => {
+        const f = m.body.querySelector("#f"); const body = Object.fromEntries(["name", "username", "email", "password"].map((k) => [k, f[k].value.trim()]));
+        if (!body.name || !body.username || !body.password) { toast("أكمل الحقول المطلوبة", "warn"); return false; }
+        BS.busy(btn, true); await api("/api/admin/admins", { method: "POST", body }); toast("تم إنشاء المدير", "ok"); load();
+      } }, { label: "إلغاء", kind: "ghost" }] });
+  }
+  rows.addEventListener("click", async (e) => {
+    const g = (k) => e.target.closest(`[data-${k}]`);
+    if (g("pw")) {
+      const a = find(g("pw").dataset.pw);
+      const pw = await BS.prompt({ title: `كلمة مرور ${a.name}`, label: "كلمة المرور الجديدة", required: true, okLabel: "تعيين" });
+      if (pw) try { await api(`/api/admin/admins/${a.id}`, { method: "PUT", body: { password: pw } }); toast("تم تعيين كلمة المرور", "ok"); } catch (err) { toast(err.message, "bad"); }
+    }
+    if (g("st")) {
+      const b = g("st");
+      if (b.dataset.st === "suspended" && !(await BS.confirm({ title: "إيقاف المدير", message: "سيتم إنهاء جلساته فوراً ومنعه من الدخول.", okLabel: "إيقاف", danger: true }))) return;
+      try { await api(`/api/admin/admins/${b.dataset.id}`, { method: "PUT", body: { status: b.dataset.st } }); toast("تم التحديث", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+    }
+    if (g("owner")) {
+      const a = find(g("owner").dataset.owner);
+      if (!(await BS.confirm({ title: "نقل ملكية النظام", message: `سيصبح ${a.name} الأدمن الرئيسي وستفقد صلاحية إدارة المدراء. متابعة؟`, okLabel: "نقل الملكية", danger: true }))) return;
+      try { await api(`/api/admin/admins/${a.id}`, { method: "PUT", body: { make_owner: true } }); toast("تم نقل الملكية", "ok"); setTimeout(() => (location.href = "/admin/dashboard.html"), 900); } catch (err) { toast(err.message, "bad"); }
+    }
+    if (g("del")) {
+      const a = find(g("del").dataset.del);
+      if (await BS.confirm({ title: "حذف المدير", message: `حذف حساب ${a.name} نهائياً؟`, okLabel: "حذف", danger: true })) {
+        try { await api(`/api/admin/admins/${a.id}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+      }
+    }
+  });
+  document.getElementById("addBtn").addEventListener("click", openNew);
+  load();
+});
+</script>
+</body>
+</html>

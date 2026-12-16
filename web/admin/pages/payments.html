@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0a3d9e">
+    <title>الحوالات البنكية · السوق</title>
+    <link rel="icon" type="image/png" href="/assets/images/logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/app.css">
+    <script src="/js/app/icons.js"></script>
+    <script src="/js/app/core.js"></script>
+</head>
+
+<body data-page="bank-transfers" data-title="الحوالات البنكية">
+    <div id="page" hidden>
+        <div class="page-head">
+            <div>
+                <h2>الحوالات البنكية</h2>
+                <p>مراجعة إثباتات التحويل. القبول يُصدر رمز تحقق للعميل، ولا يُعتمد الدفع قبل إدخاله</p>
+            </div>
+            <div class="page-actions"><button class="btn ghost" id="reload" data-i="refresh-cw">تحديث</button></div>
+        </div>
+        <section class="kpis" id="stats"></section>
+        <section class="card flush">
+            <div style="padding:16px 16px 0">
+                <div class="toolbar">
+                    <div class="search grow"><span data-i="search"></span><input class="input" id="q"
+                            placeholder="بحث برقم الطلب أو اسم العميل أو رقم الحوالة…"></div>
+                    <div class="seg" id="fSt"><button data-s="todo" class="active">تحتاج مراجعة</button><button
+                            data-s="code_issued">رمز صادر</button><button data-s="verified">مؤكدة</button><button
+                            data-s="rejected">مرفوضة</button><button data-s="">الكل</button></div>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table class="table responsive">
+                    <thead>
+                        <tr>
+                            <th>الطلب</th>
+                            <th>العميل</th>
+                            <th>بيانات الحوالة</th>
+                            <th>المبلغ</th>
+                            <th>الحالة</th>
+                            <th>التاريخ</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="rows"></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+    <script src="/js/app/shell.js"></script>
+    <script>
+        BS.ready.then(async () => {
+            const {api, esc, fmt, icon, toast} = BS;
+            const STATE = {
+                awaiting_review: ["بانتظار المراجعة", "warn"],
+                code_issued: ["رمز صادر — بانتظار العميل", "info"],
+                code_expired: ["انتهى الرمز — يحتاج رمزًا جديدًا", "warn"],
+                code_locked: ["قُفل بعد محاولات خاطئة", "bad"],
+                verified: ["مؤكدة", "ok"],
+                rejected: ["مرفوضة", "bad"],
+            };
+            const TODO = new Set(["awaiting_review", "code_expired", "code_locked"]);
+            const pill = (s) => {const [l, t] = STATE[s] || [s, ""]; return `<span class="badge ${t}">${esc(l)}</span>`;};
+
+            let items = [], flt = "todo", meta = {code_ttl_minutes: 15, max_attempts: 5};
+            const rows = document.getElementById("rows");
+            const qEl = document.getElementById("q");
+            const segs = document.querySelectorAll("#fSt button");
+
+            const preset = BS.param?.("q"); // رابط من صفحة الطلبات: يعرض كل الحالات لذلك الطلب
+            if (preset) {qEl.value = preset; flt = ""; segs.forEach((x) => x.classList.toggle("active", x.dataset.s === ""));}
+
+            async function load() {
+                rows.innerHTML = BS.skeletonRows(7, 5);
+                try {const res = await api("/api/admin/payments"); items = res.payments || []; meta = res; render();}
+                catch (e) {rows.innerHTML = `<tr><td colspan="7">${BS.emptyState(e.message)}</td></tr>`;}
+            }
+
+            function render() {
+                const c = (s) => items.filter((p) => p.state === s).length;
+                const todo = items.filter((p) => TODO.has(p.state)).length;
+                document.getElementById("stats").innerHTML = [["تحتاج مراجعة", todo, "hourglass", "warn"], ["رمز صادر", c("code_issued"), "key-round", ""], ["مؤكدة", c("verified"), "circle-check", "ok"], ["مرفوضة", c("rejected"), "circle-x", "bad"]]
+                    .map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${fmt.num(v)}</div></div>`).join("");
+
+                const q = qEl.value.trim().toLowerCase();
+                const match = (p) => (flt === "" ? true : flt === "todo" ? TODO.has(p.state) : p.state === flt);
+                const list = items.filter((p) => match(p) && (!q || `#${p.id} ${p.id} ${p.client_name || ""} ${p.client_phone || ""} ${p.sender_name || ""} ${p.transfer_number || ""}`.toLowerCase().includes(q)));
+                rows.innerHTML = list.length ? list.map((p) => `<tr>
+      <td class="main" data-label="الطلب"><b>طلب #${esc(p.id)}</b><div class="muted" style="font-size:.78rem">حالة الطلب: ${esc(p.order_status || "—")}</div></td>
+      <td data-label="العميل">${esc(p.client_name || "—")}<div class="muted ltr" style="font-size:.78rem">${esc(p.client_phone || "")}</div></td>
+      <td data-label="بيانات الحوالة">${esc(p.sender_name || "—")}<div class="muted ltr" style="font-size:.78rem">${esc(p.transfer_number || "")}</div></td>
+      <td data-label="المبلغ">${fmt.money(p.total)}</td>
+      <td data-label="الحالة">${pill(p.state)}</td>
+      <td data-label="التاريخ">${fmt.ago(p.created_at)}</td>
+      <td class="t-actions"><button class="btn soft xs" data-open="${p.id}">${icon("eye", 14)} مراجعة</button></td></tr>`).join("")
+                    : `<tr><td colspan="7">${BS.emptyState("لا توجد حوالات في هذه القائمة", "", "banknote")}</td></tr>`;
+            }
+
+            function openPayment(p) {
+                const verified = p.state === "verified";
+                const approveLabel = p.state === "code_issued" ? "إصدار رمز جديد" : "قبول وإصدار رمز";
+                const d = BS.drawer({
+                    title: `حوالة الطلب #${p.id}`,
+                    body: `
+        <div class="btn-row" style="margin-bottom:12px">${pill(p.state)} <span class="chip">${fmt.datetime(p.created_at)}</span></div>
+        ${p.has_image === false
+          ? `<div class="muted" style="margin-bottom:14px;padding:14px;border-radius:12px;background:var(--glass-soft)">${icon("image-off", 16)} أرسل العميل الحوالة دون صورة إشعار؛ تحقق برقم الحوالة واسم المُرسِل.</div>`
+          : `<a href="/api/admin/payments/${p.id}/proof" target="_blank" rel="noopener" style="display:block;margin-bottom:14px">
+          <img class="proof" src="/api/admin/payments/${p.id}/proof" alt="إثبات الحوالة" style="width:100%;max-height:440px;object-fit:contain;border-radius:12px;background:var(--glass-soft)">
+        </a>`}
+        <dl class="kv" style="margin-bottom:14px">
+          <dt>العميل</dt><dd>${esc(p.client_name || "—")}</dd>
+          <dt>الهاتف</dt><dd class="ltr">${esc(p.client_phone || "—")}</dd>
+          <dt>اسم المُرسِل</dt><dd>${esc(p.sender_name || "—")}</dd>
+          <dt>رقم الحوالة</dt><dd class="ltr">${esc(p.transfer_number || "—")}</dd>
+          <dt>إجمالي الطلب</dt><dd>${fmt.money(p.total)}</dd>
+          ${p.state === "code_issued" ? `<dt>الرمز</dt><dd>صادر وينتهي ${fmt.datetime(p.code_expires_at)} · محاولات خاطئة: ${p.code_attempts}/${meta.max_attempts}</dd>` : ""}
+          ${p.payment_note ? `<dt>ملاحظة سابقة</dt><dd>${esc(p.payment_note)}</dd>` : ""}
+        </dl>
+        <a class="btn ghost sm" href="/admin/pages/orders.html?q=${encodeURIComponent(p.id)}" target="_blank">${icon("external-link", 14)} فتح الطلب</a>
+        ${verified ? "" : `<hr class="divider"><div class="form"><div class="field full"><label>سبب الرفض (مطلوب عند الرفض فقط)</label><textarea class="textarea" id="reason" placeholder="مثال: المبلغ لا يطابق إجمالي الطلب"></textarea></div></div>`}`,
+                    footer: verified ? "" : `<button class="btn danger-soft" data-reject>${icon("circle-x", 16)} رفض</button> <button class="btn" data-approve>${icon("circle-check", 16)} ${approveLabel}</button>`,
+                });
+
+                d.body.querySelector("img.proof")?.addEventListener("error", (e) => {
+                    e.target.replaceWith(Object.assign(document.createElement("div"), {className: "muted", textContent: "تعذر تحميل صورة الإثبات"}));
+                });
+
+                async function act(btn, action, body) {
+                    BS.busy(btn, true);
+                    try {
+                        const res = await api(`/api/admin/payments/${p.id}/${action}`, {method: "POST", body});
+                        toast(res.message || "تم", "ok"); d.close(); load(); BS.refreshCounts?.();
+                    } catch (e) {toast(e.message, "bad"); BS.busy(btn, false);}
+                }
+
+                d.footer.querySelector("[data-approve]")?.addEventListener("click", async (ev) => {
+                    const btn = ev.currentTarget;
+                    const ok = await BS.confirm({title: "قبول الحوالة", message: `سيُصدر رمز تحقق عشوائي صالح ${meta.code_ttl_minutes} دقيقة يسترجعه صاحب الطلب من التطبيق. لن يظهر الرمز لك، ولا يُعتمد الدفع إلا بعد إدخاله. متابعة؟`, okLabel: "تأكيد"});
+                    if (ok) act(btn, "approve", {});
+                });
+                d.footer.querySelector("[data-reject]")?.addEventListener("click", async (ev) => {
+                    const btn = ev.currentTarget;
+                    const reason = d.body.querySelector("#reason").value.trim();
+                    if (!reason) return toast("اكتب سبب الرفض أولًا", "warn");
+                    const ok = await BS.confirm({title: "رفض الحوالة", message: `سيُرفض إثبات الطلب #${p.id}${p.state === "code_issued" ? " وسيُلغى الرمز الصادر" : ""}. متابعة؟`, okLabel: "رفض"});
+                    if (ok) act(btn, "reject", {reason});
+                });
+            }
+
+            rows.addEventListener("click", (e) => {
+                const id = e.target.closest("[data-open]")?.dataset.open;
+                if (id) openPayment(items.find((p) => String(p.id) === id));
+            });
+            qEl.addEventListener("input", BS.debounce(render, 200));
+            document.getElementById("reload").addEventListener("click", load);
+            segs.forEach((b) => b.addEventListener("click", () => {flt = b.dataset.s; segs.forEach((x) => x.classList.toggle("active", x === b)); render();}));
+            load();
+        });
+    </script>
+</body>
+
+</html>

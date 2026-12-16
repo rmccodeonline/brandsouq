@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>سلات العملاء · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="carts" data-title="سلات العملاء">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>سلات العملاء</h2><p>راقب ما أضافه العملاء إلى سلاتهم ولم يكملوا شراءه بعد</p></div>
+    <div class="page-actions"><button class="btn ghost" id="refreshBtn" data-i="refresh-cw">تحديث</button></div>
+  </div>
+  <section class="kpis" id="stats"></section>
+  <div class="grid grid-12">
+    <section class="card span-5">
+      <div class="card-h"><h3><span data-i="users"></span> العملاء أصحاب السلات</h3></div>
+      <div class="search" style="margin-bottom:10px"><span data-i="search"></span><input class="input" id="q" placeholder="بحث…"></div>
+      <div class="list" id="clients" style="max-height:62vh;overflow:auto"></div>
+    </section>
+    <section class="card span-7">
+      <div id="detail"></div>
+    </section>
+  </div>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, img } = BS;
+  let carts = [];
+  let current = null;
+  const box = document.getElementById("clients");
+  const detail = document.getElementById("detail");
+  detail.innerHTML = BS.emptyState("اختر عميلاً لعرض سلته", "", "shopping-cart");
+
+  async function load() {
+    box.innerHTML = `<div class="skel" style="height:200px"></div>`;
+    try {
+      carts = (await api("/api/admin/carts")).carts;
+      const sym = carts[0]?.currency_symbol || "";
+      const stale = carts.filter((c) => (Date.now() - (fmt.parseDate(c.last_activity)?.getTime() || 0)) > 2 * 86400000).length;
+      document.getElementById("stats").innerHTML = [
+        ["سلات نشطة", fmt.num(carts.length), "shopping-cart", ""],
+        ["إجمالي القيمة", fmt.money(carts.reduce((a, c) => a + c.total_amount, 0), sym), "banknote", "ok"],
+        ["عدد المنتجات", fmt.num(carts.reduce((a, c) => a + c.total_items, 0)), "package", ""],
+        ["متروكة (+يومين)", fmt.num(stale), "hourglass", "warn"],
+      ].map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${v}</div></div>`).join("");
+      render();
+    } catch (e) { box.innerHTML = BS.emptyState(e.message); }
+  }
+  function render() {
+    const q = document.getElementById("q").value.trim().toLowerCase();
+    const list = carts.filter((c) => !q || `${c.client_name} ${c.client_phone} ${c.client_email}`.toLowerCase().includes(q));
+    box.innerHTML = list.length ? list.map((c) => `
+      <button class="list-row" data-id="${c.client_id}" style="border:1px solid ${current === c.client_id ? "var(--accent)" : "transparent"};background:${current === c.client_id ? "var(--accent-soft)" : "none"};width:100%;text-align:right;cursor:pointer;font:inherit;color:inherit">
+        <span class="avatar sm">${esc((c.client_name || "?")[0])}</span>
+        <div class="grow"><b class="truncate">${esc(c.client_name)}</b><small>${fmt.ago(c.last_activity)} · ${fmt.num(c.total_items)} منتج</small></div>
+        <b class="num">${fmt.money(c.total_amount, esc(c.currency_symbol))}</b></button>`).join("") : BS.emptyState("لا توجد سلات نشطة", "", "shopping-cart");
+  }
+  async function show(id) {
+    current = id; render();
+    detail.innerHTML = `<div class="skel" style="height:240px"></div>`;
+    try {
+      const d = await api(`/api/admin/cart/${id}`);
+      const c = carts.find((x) => x.client_id === id) || {};
+      detail.innerHTML = `
+        <div class="card-h"><div><h3>${icon("shopping-cart", 18)} سلة ${esc(c.client_name || "")}</h3><p class="ltr">${esc(c.client_phone || "")} ${c.client_email ? "· " + esc(c.client_email) : ""}</p></div>
+          ${c.client_phone ? `<a class="btn ok sm" target="_blank" rel="noopener" href="https://wa.me/${esc(String(c.client_phone).replace(/\D/g, ""))}">${icon("send", 16)} تذكير عبر واتساب</a>` : ""}</div>
+        <div class="table-wrap"><table class="table responsive"><thead><tr><th>المنتج</th><th>الخيارات</th><th>الكمية</th><th>السعر</th><th>المجموع</th></tr></thead><tbody>
+        ${d.items.map((i) => `<tr><td class="main" data-label="المنتج"><div class="cell-main"><img class="thumb sm" src="${esc(img(i.image_url))}" alt=""><b class="truncate" style="max-width:220px">${esc(i.product_name)}</b></div></td>
+          <td data-label="الخيارات">${[i.size, i.color].filter(Boolean).map((x) => `<span class="chip">${esc(x)}</span>`).join(" ") || "—"}</td>
+          <td data-label="الكمية" class="num">${fmt.num(i.quantity)}</td><td data-label="السعر" class="num">${fmt.money(i.unit_price)}</td><td data-label="المجموع" class="num"><b>${fmt.money(i.subtotal)}</b></td></tr>`).join("")}
+        </tbody></table></div>
+        <div style="display:flex;justify-content:space-between;padding:14px 4px 0"><b>الإجمالي (${fmt.num(d.total_items)} قطعة)</b><b style="font-size:1.2rem">${fmt.money(d.total_amount, esc(d.currency_symbol))}</b></div>`;
+    } catch (e) { detail.innerHTML = BS.emptyState(e.message); }
+  }
+  box.addEventListener("click", (e) => { const b = e.target.closest("[data-id]"); if (b) show(Number(b.dataset.id)); });
+  document.getElementById("q").addEventListener("input", BS.debounce(render, 200));
+  document.getElementById("refreshBtn").addEventListener("click", load);
+  load();
+});
+</script>
+</body>
+</html>

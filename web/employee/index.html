@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>بوابة الموظف · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="portal" data-title="بوابة الموظف">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2 id="hello">مرحباً</h2><p>بوابة الموظف: طلباتك المعيّنة ومهامك اليوم</p></div>
+    <div class="page-actions"><button class="btn ghost" id="refresh" data-i="refresh-cw">تحديث</button></div>
+  </div>
+  <section class="kpis" id="kpis"></section>
+  <div class="grid grid-12" style="margin-top:18px">
+    <section class="card flush span-8">
+      <div style="padding:16px 16px 0">
+        <div class="card-h"><div><h3><span data-i="briefcase"></span> طلباتي</h3><p>الطلبات المعيّنة لك من الإدارة</p></div></div>
+        <div class="toolbar">
+          <div class="search grow"><span data-i="search"></span><input class="input" id="q" placeholder="بحث برقم الطلب أو العميل أو الهاتف…"></div>
+          <div class="seg" id="fSt"><button data-s="" class="active">الكل</button><button data-s="pending">بانتظار</button><button data-s="processing">قيد التجهيز</button><button data-s="shipped">مشحونة</button><button data-s="delivered">مسلّمة</button></div>
+        </div>
+      </div>
+      <div class="table-wrap"><table class="table responsive"><thead><tr><th>الطلب</th><th>العميل</th><th>الإجمالي</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+    </section>
+    <div class="span-4 stack">
+      <section class="card">
+        <div class="card-h"><h3><span data-i="zap"></span> وصول سريع</h3></div>
+        <div class="list" id="quick"></div>
+      </section>
+      <section class="card">
+        <div class="card-h"><h3><span data-i="shield-check"></span> صلاحياتي</h3><a class="btn ghost sm" href="/admin/pages/profile.html">ملفي</a></div>
+        <div class="opts" id="perms"></div>
+      </section>
+    </div>
+  </div>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast, badge } = BS;
+  const STATUSES = [["pending", "بانتظار"], ["processing", "قيد التجهيز"], ["shipped", "تم الشحن"], ["delivered", "تم التسليم"], ["completed", "مكتمل"], ["cancelled", "ملغي"], ["rejected", "مرفوض"]];
+  const LABELS = { "dashboard.view": "الإحصائيات", "products.view": "عرض المنتجات", "products.manage": "إدارة المنتجات", "orders.view": "عرض الطلبات", "orders.manage": "إدارة الطلبات", "clients.view": "عرض العملاء", "clients.manage": "إدارة العملاء", "carts.view": "السلات", "wallet.view": "عرض المحافظ", "wallet.manage": "إدارة المحافظ", "marketing.manage": "التسويق", "merchants.manage": "التجار", "support.manage": "الدعم", "settings.manage": "الإعدادات", "employees.manage": "الموظفون", "system.manage": "النظام" };
+  const QUICK = [
+    ["orders.view", "/admin/pages/orders.html", "receipt", "كل الطلبات"],
+    ["orders.view", "/admin/pages/orders.html?unassigned=1", "user-round", "طلبات غير معيّنة"],
+    ["products.view", "/admin/products/index.html", "package", "المنتجات"],
+    ["clients.view", "/admin/pages/Clients.html", "users", "العملاء"],
+    ["support.manage", "/admin/pages/support.html", "life-buoy", "الدعم الفني"],
+    ["merchants.manage", "/admin/pages/merchants.html", "store", "التجار والمنتجات المعلقة"],
+    ["dashboard.view", "/admin/pages/analytics.html", "chart-pie", "التحليلات"],
+  ];
+  let orders = [], st = "";
+  const rows = document.getElementById("rows");
+  const address = (a) => !a ? "" : typeof a === "string" ? a : [a.governorate, a.city, a.address, a.street].filter(Boolean).join("، ");
+
+  document.getElementById("hello").textContent = `مرحباً ${BS.user.name || ""}`;
+  document.getElementById("perms").innerHTML = (BS.user.permissions || []).map((p) => `<span class="opt on">${esc(LABELS[p] || p)}</span>`).join("") || `<span class="muted">لا توجد صلاحيات بعد</span>`;
+  document.getElementById("quick").innerHTML = QUICK.filter(([p]) => BS.can(p)).map(([, h, i, l]) => `<a class="list-row" href="${h}"><span class="k-icon">${icon(i, 18)}</span><div class="grow"><b>${l}</b></div>${icon("chevron-left", 16)}</a>`).join("")
+    || `<p class="muted">لا توجد صفحات إضافية متاحة لك</p>`;
+
+  async function loadDash() {
+    const k = document.getElementById("kpis");
+    k.innerHTML = `<div class="skel" style="height:110px"></div>`.repeat(4);
+    try {
+      const d = await api("/api/employee/dashboard");
+      const tiles = [
+        ["طلباتي", d.my_orders.total, "briefcase", "", ""],
+        ["بانتظار المعالجة", d.my_orders.pending, "hourglass", "warn", ""],
+        ["منجزة", d.my_orders.done, "circle-check", "ok", ""],
+      ];
+      if (d.all_orders) tiles.push(["طلبات غير معيّنة", d.all_orders.unassigned, "user-round", "bad", "/admin/pages/orders.html?unassigned=1"]);
+      if (d.open_tickets !== undefined) tiles.push(["تذاكر مفتوحة", d.open_tickets, "life-buoy", "warn", "/admin/pages/support.html"]);
+      if (d.pending_products !== undefined) tiles.push(["منتجات بانتظار الاعتماد", d.pending_products, "package", "", "/admin/pages/merchants.html"]);
+      const rate = d.my_orders.total ? Math.round((d.my_orders.done / d.my_orders.total) * 100) : 0;
+      k.innerHTML = tiles.map(([l, v, i, t, h]) => `<${h ? `a href="${h}" class="kpi link"` : `div class="kpi"`}><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${fmt.num(v)}</div>${l === "منجزة" ? `<div class="progress" style="margin-top:8px"><span style="width:${rate}%"></span></div><div class="k-sub">معدل الإنجاز ${rate}%</div>` : ""}</${h ? "a" : "div"}>`).join("");
+    } catch (e) { k.innerHTML = `<div class="card">${BS.emptyState(e.message)}</div>`; }
+  }
+
+  async function loadOrders() {
+    rows.innerHTML = BS.skeletonRows(6, 5);
+    try { orders = (await api("/api/employee/orders")).orders || []; render(); }
+    catch (e) { rows.innerHTML = `<tr><td colspan="6">${BS.emptyState(e.message)}</td></tr>`; }
+  }
+  function render() {
+    const q = document.getElementById("q").value.trim().toLowerCase();
+    const list = orders.filter((o) => (!st || o.status === st) && (!q || `#${o.id} ${o.id} ${o.client_name || ""} ${o.customer_phone || ""}`.toLowerCase().includes(q)));
+    rows.innerHTML = list.length ? list.map((o) => `<tr>
+      <td class="main" data-label="الطلب"><b>#${o.id}</b><div class="muted" style="font-size:.78rem">${o.shipping_type === "pickup" ? "استلام" : "توصيل"}</div></td>
+      <td data-label="العميل">${esc(o.client_name || "—")}<div class="muted ltr" style="font-size:.78rem">${esc(o.customer_phone || "")}</div></td>
+      <td data-label="الإجمالي" class="num">${fmt.money(o.total, esc(o.currency_symbol || ""))}</td>
+      <td data-label="الحالة">${badge(o.status)}</td>
+      <td data-label="التاريخ">${fmt.ago(o.created_at)}</td>
+      <td class="t-actions"><button class="btn soft xs" data-open="${o.id}">${icon("eye", 14)} معالجة</button></td></tr>`).join("")
+      : `<tr><td colspan="6">${BS.emptyState(orders.length ? "لا توجد نتائج" : "لا توجد طلبات معيّنة لك", orders.length ? "جرّب تغيير الفلتر" : "ستظهر هنا عند تعيين طلبات لك", "inbox")}</td></tr>`;
+  }
+
+  async function openOrder(id) {
+    let o;
+    try { o = (await api(`/api/orders/${id}`)).order; } catch (e) { return toast(e.message, "bad"); }
+    const items = o.items || [];
+    const d = BS.drawer({
+      title: `طلب #${o.id}`,
+      body: `
+        <div class="btn-row" style="margin-bottom:14px">${badge(o.status)} <span class="chip">${icon("calendar", 14)} ${fmt.datetime(o.created_at)}</span></div>
+        <dl class="kv">
+          <dt>العميل</dt><dd>${esc(o.client_name || "—")}</dd>
+          <dt>الهاتف</dt><dd class="ltr">${esc(o.customer_phone || "—")} ${o.customer_phone ? `<a href="tel:${esc(o.customer_phone)}">${icon("phone", 14)}</a>` : ""}</dd>
+          <dt>العنوان</dt><dd>${esc(address(o.address_details) || "—")}</dd>
+          <dt>الشحن</dt><dd>${o.shipping_type === "pickup" ? "استلام من المتجر" : "توصيل للمنزل"}</dd>
+        </dl>
+        <hr class="divider">
+        <h4 style="margin-bottom:10px">المنتجات (${items.length})</h4>
+        <div class="list">${items.map((i) => `<div class="list-row" style="padding:8px 0"><img class="thumb sm" src="${esc(BS.img(i.image))}" alt="" loading="lazy"><div class="grow"><b class="truncate">${esc(i.product_name)}</b><small>الكمية: ${fmt.num(i.quantity)}${i.size ? ` · ${esc(i.size)}` : ""}${i.color ? ` · ${esc(i.color)}` : ""}</small></div><b class="num">${fmt.money(i.price * i.quantity)}</b></div>`).join("") || `<p class="muted">لا توجد عناصر</p>`}</div>
+        <div style="display:flex;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line);margin-top:8px"><b>الإجمالي</b><b style="font-size:1.15rem">${fmt.money(o.total, esc(o.currency_symbol || ""))}</b></div>
+        <hr class="divider">
+        <form class="form" id="of">
+          <div class="field"><label>الحالة</label><select class="select" name="status">${STATUSES.map(([v, l]) => `<option value="${v}" ${o.status === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          <div class="field"><label>موعد التسليم</label><input class="input" name="delivery_time" value="${esc(o.delivery_time || "")}" placeholder="مثال: غداً 5 مساءً"></div>
+          <div class="field full reason ${["cancelled", "rejected"].includes(o.status) ? "" : "hidden"}"><label>سبب الإلغاء / الرفض</label><input class="input" name="reject_reason" value="${esc(o.reject_reason || "")}"></div>
+          <div class="field full"><label>ملاحظات</label><textarea class="textarea" name="order_details">${esc(o.order_details || "")}</textarea></div>
+        </form>`,
+      footer: `<button class="btn" data-save>${icon("save", 16)} حفظ التحديث</button>`,
+    });
+    const f = d.body.querySelector("#of");
+    f.status.addEventListener("change", () => f.querySelector(".reason").classList.toggle("hidden", !["cancelled", "rejected"].includes(f.status.value)));
+    d.footer.querySelector("[data-save]").addEventListener("click", async (e) => {
+      const btn = e.currentTarget; BS.busy(btn, true);
+      try {
+        await api(`/api/orders/${o.id}/status`, { method: "PUT", body: { status: f.status.value, delivery_time: f.delivery_time.value, order_details: f.order_details.value, reject_reason: f.reject_reason.value } });
+        toast("تم تحديث الطلب", "ok"); d.close(); loadOrders(); loadDash(); BS.refreshCounts?.();
+      } catch (err) { toast(err.message, "bad"); BS.busy(btn, false); }
+    });
+  }
+
+  rows.addEventListener("click", (e) => { const id = e.target.closest("[data-open]")?.dataset.open; if (id) openOrder(id); });
+  document.getElementById("q").addEventListener("input", BS.debounce(render, 200));
+  document.querySelectorAll("#fSt button").forEach((b) => b.addEventListener("click", () => { st = b.dataset.s; document.querySelectorAll("#fSt button").forEach((x) => x.classList.toggle("active", x === b)); render(); }));
+  document.getElementById("refresh").addEventListener("click", () => { loadDash(); loadOrders(); });
+  if (BS.param("order")) openOrder(BS.param("order"));
+  loadDash(); loadOrders();
+});
+</script>
+</body>
+</html>

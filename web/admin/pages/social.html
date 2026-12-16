@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>النشر الاجتماعي · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+  <style>
+    .plat-pick {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px
+    }
+
+    .plat-pick label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      border: 1px solid color-mix(in srgb, currentColor 18%, transparent)
+    }
+
+    .plat-pick label.off {
+      opacity: .45;
+      cursor: not-allowed
+    }
+
+    .plat-pick label:has(input:checked) {
+      border-color: #1b5fd1;
+      box-shadow: inset 0 0 0 1px #1b5fd1
+    }
+
+    .acc-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px
+    }
+
+    .acc-head h3 {
+      margin: 0
+    }
+
+    .pane[hidden] {
+      display: none
+    }
+
+    .res-line {
+      padding: 10px 14px;
+      border-radius: 10px;
+      margin-top: 8px;
+      background: var(--glass-soft)
+    }
+  </style>
+</head>
+
+<body data-page="social" data-title="النشر الاجتماعي">
+  <div id="page" hidden>
+    <div class="page-head">
+      <div>
+        <h2>النشر الاجتماعي</h2>
+        <p>اربط حسابات المنصات، ثم انشر منشوراً واحداً (نص + صورة أو فيديو + رابط) على المنصات التي تختارها</p>
+      </div>
+      <div class="page-actions"><button class="btn ghost" id="reload" data-i="refresh-cw">تحديث</button></div>
+    </div>
+
+    <div class="toolbar" style="margin-bottom:14px">
+      <div class="seg" id="tabs"><button data-t="new" class="active">منشور جديد</button><button data-t="acc">ربط
+          الخدمات</button><button data-t="log">السجل</button></div>
+    </div>
+
+    <section class="card pane" id="p-new">
+      <div class="form">
+        <div class="field full"><label for="text">نص المنشور</label>
+          <textarea class="textarea" id="text" placeholder="الوصف الذي سيظهر مع الصورة أو الفيديو"></textarea>
+        </div>
+        <div class="field full"><label for="link">رابط (اختياري)</label>
+          <input class="input ltr" id="link" type="url" placeholder="https://">
+        </div>
+        <div class="field full"><label for="file">صورة أو فيديو</label>
+          <input class="input" id="file" type="file" accept="image/*,video/*">
+          <div class="muted" id="upState" style="font-size:.8rem;margin-top:4px">أو الصق رابط وسائط مباشر في الحقل
+            التالي.</div>
+        </div>
+        <div class="field full"><label for="mediaUrl">رابط الوسائط</label>
+          <input class="input ltr" id="mediaUrl" type="url" placeholder="https://.../video.mp4">
+        </div>
+        <div class="field full"><label>المنصات</label>
+          <div class="plat-pick" id="targets"></div>
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:16px"><button class="btn" id="send" data-i="send">انشر الآن</button></div>
+      <div id="result"></div>
+    </section>
+
+    <div class="pane" id="p-acc" hidden></div>
+
+    <section class="card pane" id="p-log" hidden>
+      <div id="posts"></div>
+    </section>
+  </div>
+  <script src="/js/app/shell.js"></script>
+  <script>
+    BS.ready.then(async () => {
+      const {api, esc, icon, toast, fmt} = BS;
+      let PL = [], mediaType = "";
+      const $ = (s) => document.querySelector(s);
+      const label = (id) => PL.find((p) => p.id === id)?.label || id;
+
+      async function load() {
+        try {PL = (await api("/api/social/platforms")).platforms || [];}
+        catch (e) {return toast(e.message, "bad");}
+        $("#targets").innerHTML = PL.map((p) => `<label class="${p.connected ? "" : "off"}"><input type="checkbox" value="${p.id}" ${p.connected ? "" : "disabled"}>${esc(p.label)}${p.ready ? (p.connected ? "" : " (غير مربوطة)") : " (قريباً)"}</label>`).join("");
+        $("#p-acc").innerHTML = PL.map((p) => `
+                    <section class="card" style="margin-bottom:14px">
+                        <div class="acc-head"><h3>${esc(p.label)}</h3>
+                            <span class="badge ${!p.ready ? "" : p.connected ? "ok" : "warn"}">${!p.ready ? "قريباً" : p.connected ? "مربوطة" : "غير مربوطة"}</span></div>
+                        ${!p.ready ? `<div class="muted">سيُفعَّل الربط بهذه المنصة في مرحلة لاحقة.</div>` : `
+                        <div class="form">${p.fields.map((f) => `<div class="field full"><label for="${p.id}-${f.key}">${esc(f.label)}</label>${f.options
+          ? `<select class="select" id="${p.id}-${f.key}">${f.options.map((o) => `<option value="${esc(o[0])}" ${o[0] === f.value ? "selected" : ""}>${esc(o[1])}</option>`).join("")}</select>`
+          : `<input class="input ltr" id="${p.id}-${f.key}" type="${f.secret ? "password" : "text"}" autocomplete="off" value="${f.secret ? "" : esc(f.value)}" placeholder="${f.secret && f.has ? "محفوظ — اتركه فارغاً للإبقاء عليه" : ""}">`}</div>`).join("")}</div>
+                        ${p.oauth ? `<div class="muted" style="font-size:.8rem;margin-top:8px">رابط إعادة التوجيه المطلوب إضافته في تطبيق ${esc(p.label)}: <span class="ltr">${location.origin}/api/social/${p.id}/callback</span></div>` : ""}
+                        <div class="btn-row" style="margin-top:14px">
+                            <button class="btn" data-do="save" data-id="${p.id}">حفظ</button>
+                            ${p.oauth ? `<button class="btn soft" data-do="connect" data-id="${p.id}">ربط الحساب</button>` : ""}
+                            <button class="btn ghost" data-do="test" data-id="${p.id}">اختبار الاتصال</button>
+                        </div>`}
+                    </section>`).join("");
+      }
+
+      const cfgOf = (id) => Object.fromEntries(PL.find((p) => p.id === id).fields.map((f) => [f.key, document.getElementById(`${id}-${f.key}`).value]));
+
+      $("#p-acc").addEventListener("click", async (e) => {
+        const b = e.target.closest("[data-do]"); if (!b) return;
+        const id = b.dataset.id; BS.busy(b, true);
+        try {
+          if (b.dataset.do === "save") {await api(`/api/social/accounts/${id}`, {method: "PUT", body: {config: cfgOf(id)}}); toast("تم الحفظ", "ok"); await load();}
+          if (b.dataset.do === "test") {const r = await api(`/api/social/accounts/${id}/test`, {method: "POST", body: {}}); toast(r.message || "الاتصال سليم", "ok");}
+          if (b.dataset.do === "connect") {
+            await api(`/api/social/accounts/${id}`, {method: "PUT", body: {config: cfgOf(id)}});
+            const r = await api("/api/social/tiktok/connect", {method: "POST", body: {}});
+            location.href = r.url; return;
+          }
+        } catch (err) {toast(err.message, "bad");}
+        BS.busy(b, false);
+      });
+
+      $("#file").addEventListener("change", async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        $("#upState").textContent = "جارٍ رفع الملف…";
+        try {
+          // الرفع الخام (غير JSON) عبر fetch مباشرة بجلسة المدير
+          const r = await fetch(`/api/social/upload?name=${encodeURIComponent(f.name)}`, {method: "POST", credentials: "same-origin", headers: {"content-type": f.type}, body: f});
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.success) throw new Error(d.error || d.message || "فشل رفع الملف");
+          $("#mediaUrl").value = d.url; mediaType = d.media_type; $("#upState").textContent = "تم رفع الملف.";
+        } catch (err) {$("#upState").textContent = err.message; toast(err.message, "bad");}
+      });
+
+      $("#send").addEventListener("click", async (e) => {
+        const btn = e.currentTarget, url = $("#mediaUrl").value.trim();
+        const type = mediaType || (/\.(mp4|mov|webm)(\?|$)/i.test(url) ? "video" : url ? "image" : "");
+        const platforms = [...document.querySelectorAll("#targets input:checked")].map((i) => i.value);
+        BS.busy(btn, true);
+        try {
+          const d = await api("/api/social/posts", {method: "POST", body: {text: $("#text").value, link: $("#link").value, media_url: url, media_type: type, platforms}});
+          $("#result").innerHTML = Object.entries(d.results).map(([k, r]) => `<div class="res-line"><span class="badge ${r.ok ? "ok" : "bad"}">${esc(label(k))}</span> ${esc(r.ok ? (r.note || "تم النشر") : r.error)}</div>`).join("");
+          toast(d.status === "published" ? "تم النشر على كل المنصات" : d.status === "partial" ? "نُشر على بعض المنصات" : "فشل النشر", d.status === "failed" ? "bad" : "ok");
+        } catch (err) {toast(err.message, "bad");}
+        BS.busy(btn, false);
+      });
+
+      async function loadPosts() {
+        const box = $("#posts"); box.innerHTML = BS.skeletonRows(3, 3);
+        try {
+          const {posts} = await api("/api/social/posts");
+          box.innerHTML = posts.length ? posts.map((p) => `<div class="res-line"><div>${esc(p.text) || '<span class="muted">بدون نص</span>'}</div>
+                        <div class="muted" style="font-size:.78rem;margin-top:4px">${fmt.ago(p.created_at)} · ${Object.entries(p.results).map(([k, r]) => `<span class="badge ${r.ok ? "ok" : "bad"}">${esc(label(k))}</span>`).join(" ")}</div></div>`).join("")
+            : BS.emptyState("لا توجد منشورات بعد", "أنشئ أول منشور من تبويب «منشور جديد»", "send");
+        } catch (err) {box.innerHTML = BS.emptyState(err.message);}
+      }
+
+      function showTab(t) {
+        document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("active", x.dataset.t === t));
+        document.querySelectorAll(".pane").forEach((x) => x.hidden = x.id !== `p-${t}`);
+        if (t === "log") loadPosts();
+      }
+      document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.t)));
+      document.getElementById("reload").addEventListener("click", load);
+
+      await load();
+      const done = BS.param?.("connected"), err = BS.param?.("error");
+      if (done) {showTab("acc"); toast("تم ربط الحساب بنجاح", "ok");}
+      if (err) {showTab("acc"); toast("فشل الربط: " + err, "bad");}
+    });
+  </script>
+</body>
+
+</html>

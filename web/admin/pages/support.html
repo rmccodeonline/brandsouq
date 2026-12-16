@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>الدعم الفني · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="support" data-title="الدعم الفني">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>الدعم الفني</h2><p>تذاكر العملاء وحالة معالجتها</p></div>
+    <div class="page-actions"><button class="btn" id="addBtn" data-i="plus">تذكرة جديدة</button></div>
+  </div>
+  <section class="kpis" id="stats"></section>
+  <section class="card flush">
+    <div style="padding:16px 16px 0"><div class="toolbar">
+      <div class="search grow"><span data-i="search"></span><input class="input" id="q" placeholder="بحث في العنوان أو العميل…"></div>
+      <div class="seg" id="fSt"><button data-s="" class="active">الكل</button><button data-s="open">مفتوحة</button><button data-s="in_progress">قيد المعالجة</button><button data-s="closed">مغلقة</button></div>
+      <select class="select" id="fPri" style="width:auto"><option value="">كل الأولويات</option><option value="high">مرتفعة</option><option value="medium">متوسطة</option><option value="low">منخفضة</option></select>
+    </div></div>
+    <div class="table-wrap"><table class="table responsive"><thead><tr><th>التذكرة</th><th>العميل</th><th>الأولوية</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast, badge } = BS;
+  let items = [], st = "";
+  const rows = document.getElementById("rows");
+  async function load() {
+    rows.innerHTML = BS.skeletonRows(6, 5);
+    try { items = await api("/api/support"); render(); } catch (e) { rows.innerHTML = `<tr><td colspan="6">${BS.emptyState(e.message)}</td></tr>`; }
+  }
+  function render() {
+    const c = (s) => items.filter((t) => (t.status || "open") === s).length;
+    document.getElementById("stats").innerHTML = [["كل التذاكر", items.length, "life-buoy", ""], ["مفتوحة", c("open"), "inbox", "warn"], ["قيد المعالجة", c("in_progress"), "hourglass", ""], ["مغلقة", c("closed"), "circle-check", "ok"], ["أولوية مرتفعة مفتوحة", items.filter((t) => t.priority === "high" && t.status !== "closed").length, "flame", "bad"]]
+      .map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${fmt.num(v)}</div></div>`).join("");
+    const q = document.getElementById("q").value.trim().toLowerCase(), pri = document.getElementById("fPri").value;
+    const list = items.filter((t) => (!st || (t.status || "open") === st) && (!pri || t.priority === pri) && (!q || `${t.subject} ${t.client_name || ""} ${t.email || ""} ${t.message}`.toLowerCase().includes(q)));
+    rows.innerHTML = list.length ? list.map((t) => `<tr>
+      <td class="main" data-label="التذكرة"><b>${esc(t.subject)}</b><div class="muted truncate" style="font-size:.8rem;max-width:340px">${esc(t.message)}</div></td>
+      <td data-label="العميل">${esc(t.client_name || "—")}<div class="muted ltr" style="font-size:.78rem">${esc(t.email || "")}</div></td>
+      <td data-label="الأولوية">${badge(t.priority || "medium")}</td>
+      <td data-label="الحالة">${badge(t.status || "open")}</td>
+      <td data-label="التاريخ">${fmt.ago(t.created_at)}</td>
+      <td class="t-actions"><div class="btn-row"><button class="btn soft xs" data-open="${t.id}">${icon("eye", 14)} فتح</button><button class="btn danger-soft xs icon" data-del="${t.id}">${icon("trash-2", 14)}</button></div></td></tr>`).join("")
+      : `<tr><td colspan="6">${BS.emptyState("لا توجد تذاكر", "", "life-buoy")}</td></tr>`;
+  }
+  function openTicket(t) {
+    const d = BS.drawer({ title: t.subject, body: `
+      <div class="btn-row" style="margin-bottom:12px">${badge(t.status || "open")} ${badge(t.priority || "medium")} <span class="chip">${fmt.datetime(t.created_at)}</span></div>
+      <dl class="kv" style="margin-bottom:14px"><dt>العميل</dt><dd>${esc(t.client_name || "—")}</dd><dt>البريد</dt><dd class="ltr">${t.email ? `<a href="mailto:${esc(t.email)}">${esc(t.email)}</a>` : "—"}</dd></dl>
+      <div class="card" style="background:var(--glass-soft);white-space:pre-wrap;line-height:1.9">${esc(t.message)}</div>
+      <hr class="divider"><form class="form" id="tf">
+        <div class="field"><label>الحالة</label><select class="select" name="status">${[["open", "مفتوحة"], ["in_progress", "قيد المعالجة"], ["closed", "مغلقة"]].map(([v, l]) => `<option value="${v}" ${(t.status || "open") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div class="field"><label>الأولوية</label><select class="select" name="priority">${[["low", "منخفضة"], ["medium", "متوسطة"], ["high", "مرتفعة"]].map(([v, l]) => `<option value="${v}" ${(t.priority || "medium") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div></form>`,
+      footer: `<button class="btn" data-save>${icon("save", 16)} حفظ</button>` });
+    d.footer.querySelector("[data-save]").addEventListener("click", async () => {
+      const f = d.body.querySelector("#tf");
+      try { await api(`/api/support/${t.id}`, { method: "PUT", body: { status: f.status.value, priority: f.priority.value } }); toast("تم التحديث", "ok"); d.close(); load(); BS.refreshCounts?.(); } catch (e) { toast(e.message, "bad"); }
+    });
+  }
+  function openNew() {
+    BS.modal({ title: "تذكرة جديدة", icon: "life-buoy",
+      body: `<form class="form" id="f"><div class="field full"><label>العنوان <span class="req">*</span></label><input class="input" name="subject"></div>
+        <div class="field"><label>اسم العميل</label><input class="input" name="client_name"></div><div class="field"><label>البريد</label><input class="input ltr" name="email"></div>
+        <div class="field"><label>الأولوية</label><select class="select" name="priority"><option value="medium">متوسطة</option><option value="high">مرتفعة</option><option value="low">منخفضة</option></select></div>
+        <div class="field full"><label>الرسالة <span class="req">*</span></label><textarea class="textarea" name="message"></textarea></div></form>`,
+      actions: [{ label: "إنشاء", icon: "save", onClick: async (m, btn) => {
+        const f = m.body.querySelector("#f"); const body = Object.fromEntries(["subject", "client_name", "email", "priority", "message"].map((k) => [k, f[k].value.trim()]));
+        if (!body.subject || !body.message) { toast("العنوان والرسالة مطلوبان", "warn"); return false; }
+        BS.busy(btn, true); await api("/api/support", { method: "POST", body }); toast("تم إنشاء التذكرة", "ok"); load();
+      } }, { label: "إلغاء", kind: "ghost" }] });
+  }
+  rows.addEventListener("click", async (e) => {
+    const g = (k) => e.target.closest(`[data-${k}]`)?.dataset[k];
+    if (g("open")) openTicket(items.find((t) => String(t.id) === g("open")));
+    if (g("del") && (await BS.confirm({ title: "حذف التذكرة", message: "حذف التذكرة نهائياً؟", okLabel: "حذف", danger: true }))) {
+      try { await api(`/api/support/${g("del")}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+    }
+  });
+  document.getElementById("q").addEventListener("input", BS.debounce(render, 200));
+  document.getElementById("fPri").addEventListener("change", render);
+  document.querySelectorAll("#fSt button").forEach((b) => b.addEventListener("click", () => { st = b.dataset.s; document.querySelectorAll("#fSt button").forEach((x) => x.classList.toggle("active", x === b)); render(); }));
+  document.getElementById("addBtn").addEventListener("click", openNew);
+  load();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>طرق الدفع · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="payments" data-title="طرق الدفع">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>طرق الدفع</h2><p>الحسابات البنكية والمحافظ التي يحوّل لها العملاء، وتظهر في التطبيق عند الدفع</p></div>
+    <div class="page-actions"><button class="btn" id="addBtn" data-i="plus">طريقة دفع جديدة</button></div>
+  </div>
+  <div id="list"></div>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, icon, img, toast } = BS;
+  let items = [];
+  const list = document.getElementById("list");
+  // صيغة الحقول التي يقرأها التطبيق: 'العنوان',"القيمة" | 'العنوان',"القيمة"
+  const parse = (raw) => {
+    if (!raw || !raw.trim()) return [];
+    const rows = raw.split(" | ").map((it) => it.match(/'([^']*)'\s*,\s*"([^"]*)"/)).filter(Boolean).map((m) => [m[1], m[2]]);
+    return rows.length ? rows : [["الوصف", raw]];
+  };
+  const clean = (v) => String(v || "").replace(/['"|]/g, "").trim();
+  const encode = (rows) => rows.filter(([a, b]) => clean(a) || clean(b)).map(([a, b]) => `'${clean(a)}',"${clean(b)}"`).join(" | ");
+
+  async function load() {
+    list.innerHTML = `<div class="skel" style="height:200px"></div>`;
+    try { items = await api("/api/payment-methods"); render(); } catch (e) { list.innerHTML = BS.emptyState(e.message); }
+  }
+  function render() {
+    list.innerHTML = items.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">${items.map((m) => `
+      <article class="card">
+        <div class="cell-main" style="margin-bottom:12px"><img class="thumb lg" src="${esc(img(m.image))}" alt="" style="object-fit:contain;background:#fff;padding:4px">
+          <div style="min-width:0;flex:1"><b>${esc(m.name)}</b><small class="ltr">${esc(m.code)}</small>${m.app_link ? `<small class="ltr muted">${icon("external-link", 12)} ${esc(m.app_link)}</small>` : ""}</div>${m.is_active ? `<span class="badge ok">مفعّلة</span>` : `<span class="badge">معطّلة</span>`}</div>
+        <div class="list" style="margin-bottom:12px">${parse(m.description).map(([k, v]) => `<div class="list-row" style="padding:8px 10px;background:var(--glass-soft);border:1px solid var(--line)"><div class="grow"><small>${esc(k)}</small><b class="ltr">${esc(v)}</b></div><button class="btn ghost xs icon" data-copy="${esc(v)}" title="نسخ">${icon("copy", 14)}</button></div>`).join("") || `<p class="muted">لا توجد تفاصيل</p>`}</div>
+        <div class="btn-row"><button class="btn soft sm" data-edit="${m.id}" style="flex:1">${icon("pencil", 15)} تعديل</button><button class="btn danger-soft sm icon" data-del="${m.id}">${icon("trash-2", 15)}</button></div>
+      </article>`).join("")}</div>` : `<div class="card">${BS.emptyState("لا توجد طرق دفع", "أضف حساباً بنكياً أو محفظة", "credit-card")}</div>`;
+  }
+  function openForm(m = null) {
+    const rows = parse(m?.description);
+    const md = BS.modal({ title: m ? `تعديل: ${m.name}` : "طريقة دفع جديدة", icon: "credit-card",
+      body: `<form class="form" id="f">
+        <div class="field"><label>الاسم <span class="req">*</span></label><input class="input" name="name" value="${esc(m?.name || "")}" placeholder="حوالة الكريمي"></div>
+        <div class="field"><label>الرمز التعريفي <span class="req">*</span></label><input class="input ltr" name="code" value="${esc(m?.code || "")}" placeholder="kuraimi"></div>
+        <div class="field full"><label>تفاصيل الحساب (تظهر للعميل مع زر نسخ)</label><div id="rows" class="grid" style="gap:8px"></div>
+          <button type="button" class="btn ghost sm" id="addRow" style="margin-top:8px">${icon("plus", 14)} إضافة حقل</button></div>
+        <div class="field full"><label>رابط فتح تطبيق البنك (اختياري)</label><input class="input ltr" name="app_link" value="${esc(m?.app_link || "")}" placeholder="com.bank.app">
+          <small class="muted">اسم حزمة التطبيق في أندرويد (يظهر في رابط جوجل بلاي بعد id=) أو رابط يبدأ بـ https://. يظهر للعميل زر «فتح تطبيق البنك».</small></div>
+        <div class="field full"><label>الشعار</label><div id="dz"></div></div>
+        <div class="field full"><label class="switch"><input type="checkbox" name="is_active" ${!m || m.is_active ? "checked" : ""}> مفعّلة في التطبيق</label></div></form>`,
+      actions: [{ label: "حفظ", icon: "save", onClick: async (mm, btn) => {
+        const f = mm.body.querySelector("#f");
+        if (!f.name.value.trim() || !f.code.value.trim()) { toast("الاسم والرمز مطلوبان", "warn"); return false; }
+        const pairs = [...mm.body.querySelectorAll(".drow")].map((r) => [r.querySelector(".k").value, r.querySelector(".v").value]);
+        const fd = new FormData();
+        fd.append("name", f.name.value.trim()); fd.append("code", f.code.value.trim()); fd.append("description", encode(pairs)); fd.append("is_active", f.is_active.checked ? "1" : "0"); fd.append("app_link", f.app_link.value.trim());
+        if (dz.file()) fd.append("image_file", dz.file());
+        BS.busy(btn, true);
+        await api(m ? `/api/payment-methods/${m.id}` : "/api/payment-methods", { method: m ? "PUT" : "POST", form: fd });
+        toast("تم الحفظ", "ok"); load();
+      } }, { label: "إلغاء", kind: "ghost" }] });
+    const box = md.body.querySelector("#rows");
+    const add = (k = "", v = "") => {
+      const r = document.createElement("div");
+      r.className = "drow input-group";
+      r.innerHTML = `<input class="input k" placeholder="العنوان (مثال: رقم الحساب)" value="${esc(k)}"><input class="input v ltr" placeholder="القيمة" value="${esc(v)}"><button type="button" class="btn danger-soft icon" title="حذف">${icon("x", 16)}</button>`;
+      r.querySelector("button").addEventListener("click", () => r.remove());
+      box.appendChild(r);
+    };
+    (rows.length ? rows : [["", ""]]).forEach(([k, v]) => add(k, v));
+    md.body.querySelector("#addRow").addEventListener("click", () => add());
+    const dz = BS.dropzone(md.body.querySelector("#dz"), m?.image || null);
+  }
+  list.addEventListener("click", async (e) => {
+    const g = (k) => e.target.closest(`[data-${k}]`)?.dataset[k];
+    if (g("copy")) BS.copy(g("copy"));
+    if (g("edit")) openForm(items.find((x) => String(x.id) === g("edit")));
+    if (g("del") && (await BS.confirm({ title: "حذف طريقة الدفع", message: "ستختفي من التطبيق فوراً.", okLabel: "حذف", danger: true }))) {
+      try { await api(`/api/payment-methods/${g("del")}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+    }
+  });
+  document.getElementById("addBtn").addEventListener("click", () => openForm());
+  load();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>إعدادات الموقع · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="settings" data-title="إعدادات الموقع">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>إعدادات الموقع</h2><p>هوية المتجر، العملات، قنوات التواصل، وخدمات النظام</p></div>
+    <div class="page-actions"><button class="btn" id="saveBtn" data-i="save">حفظ الإعدادات</button></div>
+  </div>
+  <div class="tabs" id="tabs">
+    <button data-t="general" class="active">عام</button>
+    <button data-t="currencies">العملات</button>
+    <button data-t="contact">التواصل</button>
+    <button data-t="services">الخدمات</button>
+  </div>
+  <form id="sf" onsubmit="return false">
+    <section class="card" data-sec="general">
+      <div class="card-h"><h3><span data-i="store"></span> معلومات المتجر</h3></div>
+      <div class="form">
+        <div class="field"><label>اسم الموقع / المتجر <span class="req">*</span></label><input class="input" name="site_name"></div>
+        <div class="field"><label>عملة العرض في التطبيق</label><select class="select" name="site_currency"></select><div class="hint">الأسعار تُدخل بالريال السعودي وتُحوَّل تلقائياً لعملة العرض</div></div>
+        <div class="field full"><label>وصف الموقع (SEO)</label><textarea class="textarea" name="site_description"></textarea></div>
+      </div>
+    </section>
+    <section class="card hidden" data-sec="currencies">
+      <div class="card-h"><div><h3><span data-i="coins"></span> العملات وأسعار الصرف</h3><p>سعر الصرف نسبةً إلى عملة مرجعية واحدة (مثلاً 1 USD)</p></div><button type="button" class="btn soft sm" id="addCur" data-i="plus">عملة جديدة</button></div>
+      <div class="table-wrap"><table class="table responsive"><thead><tr><th>العملة</th><th>الرمز</th><th>سعر الصرف</th><th>افتراضية</th><th></th></tr></thead><tbody id="curRows"></tbody></table></div>
+      <div style="margin-top:12px"><button type="button" class="btn ghost" id="saveRates" data-i="save">حفظ أسعار الصرف</button></div>
+    </section>
+    <section class="card hidden" data-sec="contact">
+      <div class="card-h"><h3><span data-i="phone"></span> قنوات التواصل</h3></div>
+      <div class="form">
+        <div class="field"><label>البريد الرسمي</label><input class="input ltr" type="email" name="contact_email"></div>
+        <div class="field"><label>هاتف خدمة العملاء</label><input class="input ltr" name="contact_phone"></div>
+        <div class="field"><label>رقم واتساب</label><input class="input ltr" name="whatsapp_number" placeholder="967734550734"><div class="hint">بالصيغة الدولية مع رمز الدولة وبدون + أو 00 (يظهر في مساعد التطبيق)</div></div>
+        <div class="field"><label>العنوان</label><input class="input" name="address"></div>
+      </div>
+      <div class="card-h" style="margin-top:18px"><h3><span data-i="send"></span> مشاركة التطبيق</h3></div>
+      <div class="form">
+        <div class="field full"><label>رابط المشاركة</label><input class="input ltr" name="share_url" placeholder="https://example.com"><div class="hint">الرابط الذي يُرسل عند الضغط على «المشاركة» في التطبيق (رابط المتجر أو صفحة التحميل)</div></div>
+        <div class="field full"><label>نص المشاركة</label><textarea class="textarea" name="share_text" maxlength="1000"></textarea><div class="hint">يُرسل قبل الرابط</div></div>
+      </div>
+    </section>
+    <section class="card hidden" data-sec="services">
+      <div class="card-h"><h3><span data-i="coins"></span> أرباح الموظفين</h3><p>العمولة التي يحصل عليها الموظف عن كل طلب ناجح (تم تسليمه) أداره</p></div>
+      <div class="form">
+        <div class="field"><label>مبلغ ثابت لكل طلب</label><input class="input ltr" type="number" min="0" step="0.01" name="employee_commission_fixed" placeholder="0"></div>
+        <div class="field"><label>نسبة من إجمالي الطلب (%)</label><input class="input ltr" type="number" min="0" max="100" step="0.1" name="employee_commission_percent" placeholder="2"></div>
+        <div class="field"><label>الحد اليومي لطلبات الموظف (0 = بدون حد)</label><input class="input ltr" type="number" min="0" max="1000" step="1" name="employee_daily_claim_limit" placeholder="5"></div>
+        <div class="field"><label>عنوان المخزن (يُرسل لمناديب الشحن مع كل طلب)</label><input class="input" name="warehouse_address" maxlength="500" placeholder="مثال: تعز - شارع جمال - بجوار ..."></div>
+      </div>
+      <div class="card-h" style="margin-top:18px"><h3><span data-i="sliders-horizontal"></span> خدمات النظام</h3></div>
+      <div class="grid" style="gap:12px">
+        <label class="check"><input type="checkbox" name="maintenance_mode"><span><b>وضع الصيانة</b><small>إيقاف الطلبات مؤقتاً وإظهار رسالة صيانة في التطبيق</small></span></label>
+        <label class="check"><input type="checkbox" name="allow_registration"><span><b>السماح بالتسجيل</b><small>السماح بإنشاء حسابات جديدة</small></span></label>
+        <label class="check"><input type="checkbox" name="email_notifications"><span><b>إشعارات البريد</b><small>إرسال إشعارات البريد للعملاء</small></span></label>
+        <label class="check"><input type="checkbox" name="live_support_service"><span><b>الدعم المباشر</b><small>إظهار زر الدعم المباشر في التطبيق</small></span></label>
+      </div>
+      <div class="card-h" style="margin-top:18px"><div><h3><span data-i="undo-2"></span> خدمة الاسترداد</h3><p>عند الإيقاف: يختفي الاسترداد من التطبيق، ويرفض السيرفر طلبات الاسترداد الجديدة، ويخبر المساعد الذكي العملاء أن المنتجات تُباع بدون استرداد</p></div></div>
+      <div class="grid" style="gap:12px">
+        <label class="check"><input type="checkbox" name="refunds_enabled"><span><b>تفعيل خدمة الاسترداد</b><small>السماح للعملاء بطلب استرداد خلال 7 أيام من استلام الطلب</small></span></label>
+        <div class="field" id="refundNoticeField"><label>رسالة العميل عند إيقاف الاسترداد</label><textarea class="textarea" name="refunds_disabled_notice" maxlength="500"></textarea><div class="hint">تظهر للعميل في صفحة المنتج وصفحة إتمام الطلب، ويعتمدها المساعد الذكي في ردوده</div></div>
+      </div>
+    </section>
+  </form>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast } = BS;
+  const f = document.getElementById("sf");
+  let currencies = [];
+  async function load() {
+    try {
+      const [s, c] = await Promise.all([api("/api/settings"), api("/api/currencies")]);
+      currencies = c;
+      f.site_currency.innerHTML = currencies.map((x) => `<option value="${esc(x.code)}">${esc(x.name)} (${esc(x.code)})</option>`).join("") || `<option value="SAR">ريال سعودي (SAR)</option>`;
+      for (const k of ["site_name", "site_currency", "site_description", "contact_email", "contact_phone", "whatsapp_number", "share_url", "share_text", "address", "employee_commission_fixed", "employee_commission_percent", "employee_daily_claim_limit", "warehouse_address", "refunds_disabled_notice"]) if (f[k]) f[k].value = s[k] ?? "";
+      for (const k of ["maintenance_mode", "allow_registration", "email_notifications", "live_support_service"]) f[k].checked = !!s[k];
+      f.refunds_enabled.checked = s.refunds_enabled !== false;
+      syncRefundNotice();
+      renderCur();
+    } catch (e) { toast(e.message, "bad"); }
+  }
+  // رسالة الإيقاف تظهر فقط عندما تكون خدمة الاسترداد متوقفة
+  function syncRefundNotice() {
+    document.getElementById("refundNoticeField").style.display = f.refunds_enabled.checked ? "none" : "";
+  }
+  f.refunds_enabled.addEventListener("change", syncRefundNotice);
+  function renderCur() {
+    document.getElementById("curRows").innerHTML = currencies.map((c) => `<tr>
+      <td class="main" data-label="العملة"><b>${esc(c.name)}</b> <span class="muted ltr">${esc(c.code)}</span></td>
+      <td data-label="الرمز">${esc(c.symbol)}</td>
+      <td data-label="سعر الصرف"><input class="input num" type="number" step="0.0001" min="0" data-rate="${esc(c.code)}" value="${esc(c.exchange_rate)}" style="max-width:140px;height:38px"></td>
+      <td data-label="افتراضية"><input type="radio" name="defcur" value="${esc(c.code)}" ${c.is_default ? "checked" : ""} style="accent-color:var(--accent-2);width:18px;height:18px"></td>
+      <td class="t-actions">${c.is_default ? "" : `<button type="button" class="btn danger-soft xs icon" data-delcur="${esc(c.code)}">${icon("trash-2", 14)}</button>`}</td></tr>`).join("") || `<tr><td colspan="5">${BS.emptyState("لا توجد عملات")}</td></tr>`;
+  }
+  document.getElementById("saveBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    if (!f.site_name.value.trim()) return toast("اسم الموقع مطلوب", "warn");
+    const body = {};
+    for (const k of ["site_name", "site_currency", "site_description", "contact_email", "contact_phone", "whatsapp_number", "share_url", "share_text", "address", "employee_commission_fixed", "employee_commission_percent", "employee_daily_claim_limit", "warehouse_address", "refunds_disabled_notice"]) body[k] = f[k].value.trim();
+    for (const k of ["maintenance_mode", "allow_registration", "email_notifications", "live_support_service", "refunds_enabled"]) body[k] = f[k].checked;
+    if (!body.refunds_enabled && !body.refunds_disabled_notice) return toast("اكتب رسالة توضيحية للعميل عند إيقاف الاسترداد", "warn");
+    BS.busy(btn, true);
+    try { await api("/api/settings", { method: "PUT", body }); toast("تم حفظ الإعدادات", "ok"); } catch (err) { toast(err.message, "bad"); }
+    BS.busy(btn, false);
+  });
+  document.getElementById("saveRates").addEventListener("click", async () => {
+    const rates = [...document.querySelectorAll("[data-rate]")].map((i) => ({ code: i.dataset.rate, rate: Number(i.value) }));
+    const def = document.querySelector("input[name=defcur]:checked")?.value;
+    try { await api("/api/currencies/rates", { method: "PUT", body: { rates, default_currency: def } }); toast("تم حفظ أسعار الصرف", "ok"); load(); } catch (e) { toast(e.message, "bad"); }
+  });
+  document.getElementById("curRows").addEventListener("click", async (e) => {
+    const code = e.target.closest("[data-delcur]")?.dataset.delcur;
+    if (code && (await BS.confirm({ title: "حذف العملة", message: `حذف ${code}؟`, okLabel: "حذف", danger: true }))) {
+      try { await api(`/api/currencies?code=${encodeURIComponent(code)}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+    }
+  });
+  document.getElementById("addCur").addEventListener("click", () => BS.modal({ title: "عملة جديدة", icon: "coins", size: "narrow",
+    body: `<form class="form" id="cf" style="grid-template-columns:1fr 1fr"><div class="field"><label>الرمز الدولي</label><input class="input ltr" name="code" placeholder="USD" maxlength="5" style="text-transform:uppercase"></div>
+      <div class="field"><label>الرمز المكتوب</label><input class="input" name="symbol" placeholder="$"></div>
+      <div class="field full"><label>اسم العملة</label><input class="input" name="name" placeholder="دولار أمريكي"></div>
+      <div class="field full"><label>سعر الصرف</label><input class="input" type="number" step="0.0001" name="exchange_rate" value="1"></div></form>`,
+    actions: [{ label: "إضافة", icon: "plus", onClick: async (m) => {
+      const c = m.body.querySelector("#cf"); const body = { code: c.code.value.trim().toUpperCase(), symbol: c.symbol.value.trim(), name: c.name.value.trim(), exchange_rate: Number(c.exchange_rate.value) };
+      if (!body.code || !body.symbol || !body.name) { toast("أكمل الحقول", "warn"); return false; }
+      await api("/api/currencies", { method: "POST", body }); toast("تمت الإضافة", "ok"); load();
+    } }, { label: "إلغاء", kind: "ghost" }] }));
+  document.getElementById("tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-t]"); if (!b) return;
+    document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("active", x === b));
+    document.querySelectorAll("[data-sec]").forEach((s) => s.classList.toggle("hidden", s.dataset.sec !== b.dataset.t));
+    document.getElementById("saveBtn").classList.toggle("hidden", b.dataset.t === "currencies");
+  });
+  if (location.hash === "#services") document.querySelector('#tabs [data-t="services"]')?.click();
+  load();
+});
+</script>
+</body>
+</html>

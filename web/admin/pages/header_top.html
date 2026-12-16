@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>الهيدر العلوي · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="header" data-title="الهيدر العلوي">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>الهيدر العلوي</h2><p>عناصر الشرائح الثلاث أعلى واجهة التطبيق</p></div>
+    <div class="page-actions"><button class="btn" id="addBtn" data-i="plus">عنصر جديد</button></div>
+  </div>
+  <div class="tabs" id="tabs">
+    <button data-s="header-top1" class="active">القسم الأول</button>
+    <button data-s="header-top2">القسم الثاني</button>
+    <button data-s="header-top3">القسم الثالث</button>
+  </div>
+  <div id="list"></div>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, icon, img, toast } = BS;
+  let section = "header-top1", items = [];
+  const list = document.getElementById("list");
+  async function load() {
+    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.s === section));
+    list.innerHTML = `<div class="skel" style="height:200px"></div>`;
+    try { items = (await api(`/api/${section}`)).data; render(); } catch (e) { list.innerHTML = BS.emptyState(e.message); }
+  }
+  function render() {
+    list.innerHTML = items.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">${items.map((h) => `
+      <article class="p-card"><div class="p-img" style="aspect-ratio:16/8"><img src="${esc(img(h.image))}" alt="" loading="lazy"></div>
+        <div class="p-body"><div class="p-name" style="min-height:auto">${esc(h.title)}</div><div class="muted" style="font-size:.84rem">${esc(h.description || "")}</div>
+          <div class="p-foot"><span class="muted">#${h.id}</span><div class="btn-row"><button class="btn soft xs" data-edit="${h.id}">${icon("pencil", 14)} تعديل</button><button class="btn danger-soft xs icon" data-del="${h.id}">${icon("trash-2", 14)}</button></div></div></div>
+      </article>`).join("")}</div>` : `<div class="card">${BS.emptyState("لا توجد عناصر في هذا القسم", "", "panel-top")}</div>`;
+  }
+  function openForm(h = null) {
+    const m = BS.modal({ title: h ? "تعديل العنصر" : "عنصر جديد", icon: "panel-top",
+      body: `<form class="form" id="f"><div class="field full"><label>العنوان <span class="req">*</span></label><input class="input" name="title" value="${esc(h?.title || "")}"></div>
+        <div class="field full"><label>الوصف</label><textarea class="textarea" name="description" style="min-height:80px">${esc(h?.description || "")}</textarea></div>
+        <div class="field full"><label>الصورة</label><div id="dz"></div></div></form>`,
+      actions: [{ label: "حفظ", icon: "save", onClick: async (mm, btn) => {
+        const f = mm.body.querySelector("#f");
+        if (!f.title.value.trim()) { toast("العنوان مطلوب", "warn"); return false; }
+        const fd = new FormData(); fd.append("title", f.title.value.trim()); fd.append("description", f.description.value.trim());
+        if (dz.file()) fd.append("image_file", dz.file());
+        BS.busy(btn, true);
+        await api(h ? `/api/${section}/${h.id}` : `/api/${section}`, { method: h ? "PUT" : "POST", form: fd });
+        toast("تم الحفظ", "ok"); load();
+      } }, { label: "إلغاء", kind: "ghost" }],
+    });
+    const dz = BS.dropzone(m.body.querySelector("#dz"), h?.image || null);
+  }
+  document.getElementById("tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (b) { section = b.dataset.s; load(); } });
+  list.addEventListener("click", async (e) => {
+    const ed = e.target.closest("[data-edit]")?.dataset.edit, del = e.target.closest("[data-del]")?.dataset.del;
+    if (ed) openForm(items.find((x) => String(x.id) === ed));
+    if (del && (await BS.confirm({ title: "حذف العنصر", message: "حذف هذا العنصر من الهيدر؟", okLabel: "حذف", danger: true }))) {
+      try { await api(`/api/${section}/${del}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+    }
+  });
+  document.getElementById("addBtn").addEventListener("click", () => openForm());
+  load();
+});
+</script>
+</body>
+</html>

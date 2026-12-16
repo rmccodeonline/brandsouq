@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>سجل التدقيق · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="audit" data-title="سجل التدقيق">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>سجل التدقيق والأمان</h2><p>كل عمليات الدخول والتعديل، الجلسات النشطة، وأدوات الأمان</p></div>
+    <div class="page-actions" id="tools"></div>
+  </div>
+  <div class="tabs" id="tabs"><button data-t="log" class="active">سجل العمليات</button><button data-t="sessions" data-admin>الجلسات النشطة</button></div>
+  <section class="card flush">
+    <div style="padding:16px 16px 0" id="filters"><div class="toolbar">
+      <div class="search grow"><span data-i="search"></span><input class="input" id="q" placeholder="بحث بالاسم أو العملية أو المسار…"></div>
+      <select class="select" id="actor" style="width:auto"><option value="">كل الحسابات</option><option value="user">المدراء</option><option value="employee">الموظفون</option><option value="merchant">التجار</option></select>
+      <select class="select" id="kind" style="width:auto"><option value="">كل العمليات</option><option value="LOGIN">تسجيل دخول</option><option value="POST">إضافة</option><option value="PUT">تعديل</option><option value="DELETE">حذف</option></select>
+    </div></div>
+    <div id="view"></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast } = BS;
+  const isAdmin = BS.user.role === "admin";
+  if (!isAdmin) document.querySelector("[data-admin]").remove();
+  const TYPES = { user: "مدير", employee: "موظف", merchant: "تاجر", anonymous: "زائر" };
+  const VERB = { POST: ["إضافة", "ok"], PUT: ["تعديل", "info"], DELETE: ["حذف", "bad"], LOGIN: ["دخول", "accent"] };
+  let logs = [], tab = "log";
+  const view = document.getElementById("view");
+  if (isAdmin) {
+    document.getElementById("tools").innerHTML = `<button class="btn ghost" id="mig">${icon("lock", 18)} تشفير كلمات المرور القديمة</button><button class="btn ghost" id="clean">${icon("archive", 18)} تنظيف السجلات</button>`;
+    document.getElementById("mig").addEventListener("click", async (e) => {
+      const btn = e.currentTarget; BS.busy(btn, true, "جاري التشفير…");
+      try {
+        let total = 0;
+        for (let i = 0; i < 200; i++) { const r = await api("/api/system/migrate-passwords?limit=25", { method: "POST" }); total += r.migrated; if (!r.remaining || !r.migrated) break; }
+        toast(`اكتمل: تم تشفير ${total} كلمة مرور`, "ok");
+      } catch (err) { toast(err.message, "bad"); }
+      BS.busy(btn, false);
+    });
+    document.getElementById("clean").addEventListener("click", async () => {
+      if (!(await BS.confirm({ title: "تنظيف", message: "حذف الجلسات المنتهية ومحاولات الدخول القديمة وسجلات أقدم من 180 يوماً؟", okLabel: "تنظيف" }))) return;
+      try { await api("/api/system/cleanup", { method: "POST" }); toast("تم التنظيف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+    });
+  }
+  async function load() {
+    view.innerHTML = `<div style="padding:16px"><div class="skel" style="height:240px"></div></div>`;
+    document.getElementById("filters").classList.toggle("hidden", tab !== "log");
+    try {
+      if (tab === "log") { logs = (await api("/api/system/audit?limit=500")).logs; renderLog(); }
+      else renderSessions((await api("/api/system/sessions")).sessions);
+    } catch (e) { view.innerHTML = BS.emptyState(e.message); }
+  }
+  function renderLog() {
+    const q = document.getElementById("q").value.trim().toLowerCase(), a = document.getElementById("actor").value, k = document.getElementById("kind").value;
+    const list = logs.filter((l) => (!a || l.actor_type === a) && (!k || l.action.startsWith(k)) && (!q || `${l.actor_name} ${l.action} ${l.target}`.toLowerCase().includes(q)));
+    view.innerHTML = list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>الوقت</th><th>الحساب</th><th>العملية</th><th>المسار</th><th>النتيجة</th><th>IP</th></tr></thead><tbody>
+      ${list.map((l) => { const verb = l.action.split(" ")[0]; const [vl, vt] = VERB[verb] || [verb, ""]; return `<tr>
+        <td data-label="الوقت" title="${fmt.datetime(l.created_at)}">${fmt.ago(l.created_at)}</td>
+        <td data-label="الحساب"><b>${esc(l.actor_name || "—")}</b> <span class="badge plain">${TYPES[l.actor_type] || esc(l.actor_type)}</span></td>
+        <td data-label="العملية"><span class="badge ${vt} plain">${esc(vl)}</span> <span class="muted ltr" style="font-size:.78rem">${esc(l.action.split(" ").slice(1).join(" "))}</span></td>
+        <td data-label="المسار" class="ltr muted" style="font-size:.8rem">${esc(l.target || "")}</td>
+        <td data-label="النتيجة"><span class="badge ${l.status >= 400 ? "bad" : "ok"} plain">${esc(l.status ?? "")}</span></td>
+        <td data-label="IP" class="ltr muted" style="font-size:.8rem">${esc(l.ip || "")}</td></tr>`; }).join("")}
+      </tbody></table></div>` : BS.emptyState("لا توجد سجلات مطابقة", "", "scroll-text");
+  }
+  function renderSessions(list) {
+    view.innerHTML = list.length ? `<div class="table-wrap"><table class="table responsive"><thead><tr><th>الحساب</th><th>الجهاز</th><th>IP</th><th>بدأت</th><th>تنتهي</th><th></th></tr></thead><tbody>
+      ${list.map((s) => `<tr><td data-label="الحساب"><span class="badge plain">${TYPES[s.principal_type] || s.principal_type}</span> #${s.principal_id}</td>
+        <td data-label="الجهاز" class="muted" style="font-size:.78rem;max-width:280px" title="${esc(s.user_agent)}"><span class="truncate" style="display:block;max-width:280px">${esc(s.user_agent || "—")}</span></td>
+        <td data-label="IP" class="ltr">${esc(s.ip || "")}</td><td data-label="بدأت">${fmt.ago(s.created_at)}</td><td data-label="تنتهي">${fmt.datetime(s.expires_at)}</td>
+        <td class="t-actions"><button class="btn danger-soft xs" data-revoke="${s.principal_type}/${s.principal_id}">${icon("power", 14)} إنهاء جلسات الحساب</button></td></tr>`).join("")}
+      </tbody></table></div>` : BS.emptyState("لا توجد جلسات نشطة", "", "shield-check");
+  }
+  view.addEventListener("click", async (e) => {
+    const r = e.target.closest("[data-revoke]")?.dataset.revoke;
+    if (r && (await BS.confirm({ title: "إنهاء الجلسات", message: "سيتم تسجيل خروج هذا الحساب من كل الأجهزة.", okLabel: "إنهاء", danger: true }))) {
+      try { await api(`/api/system/sessions/${r}/revoke`, { method: "POST" }); toast("تم إنهاء الجلسات", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+    }
+  });
+  document.getElementById("tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (!b) return; tab = b.dataset.t; document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("active", x === b)); load(); });
+  document.getElementById("q").addEventListener("input", BS.debounce(renderLog, 200));
+  ["actor", "kind"].forEach((id) => document.getElementById(id).addEventListener("change", renderLog));
+  load();
+});
+</script>
+</body>
+</html>

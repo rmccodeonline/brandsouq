@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>التحليلات · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+  <style>
+    .sec { scroll-margin-top: 96px; }
+    .sec-title { display: flex; align-items: center; gap: 10px; margin: 26px 0 14px; }
+    .sec-title .ic-box { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-grad); color: #fff; }
+    .sec-title h2 { font-size: 1.2rem; font-weight: 800; }
+    .sec-title p { color: var(--muted); font-size: 0.82rem; }
+    .jump { position: sticky; top: 96px; z-index: 20; }
+    .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 20px; margin-bottom: 4px; }
+    @media (max-width: 960px) { .jump { top: 76px; } }
+    .mini-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .mini-kpi > div { padding: 12px 14px; border-radius: 16px; background: var(--glass-soft); border: 1px solid var(--line); }
+    .mini-kpi small { color: var(--muted); font-weight: 600; display: block; }
+    .mini-kpi b { font-size: 1.3rem; font-weight: 800; }
+  </style>
+</head>
+<body data-page="analytics" data-title="التحليلات">
+<div id="page" hidden>
+  <div class="page-head">
+    <div>
+      <h2>التحليلات الشاملة</h2>
+      <p>أداء كل أقسام النظام في مكان واحد — تظهر لك الأقسام حسب صلاحياتك</p>
+    </div>
+    <div class="page-actions">
+      <button class="btn ghost" id="exportBtn"><span data-i="download"></span> تصدير CSV</button>
+      <button class="btn ghost" onclick="print()"><span data-i="file-text"></span> طباعة</button>
+    </div>
+  </div>
+
+  <div class="jump">
+    <div class="filters glass">
+      <div class="seg" id="period" role="radiogroup" aria-label="الفترة">
+        <button data-p="7d">7 أيام</button>
+        <button data-p="30d" class="active">30 يوماً</button>
+        <button data-p="90d">90 يوماً</button>
+        <button data-p="365d">سنة</button>
+        <button data-p="all">الكل</button>
+      </div>
+      <div class="tabs" id="jumps" style="margin:0"></div>
+    </div>
+  </div>
+
+  <div id="content-body"><div class="card" style="margin-top:18px"><div class="skel" style="height:260px"></div></div></div>
+</div>
+<script src="/js/app/shell.js"></script>
+<script src="/js/app/charts.js"></script>
+<script>
+BS.ready.then(() => {
+  const { api, esc, fmt, icon, img } = BS;
+  const C = BSCharts;
+  const body = document.getElementById("content-body");
+  let period = BS.param("period") || "30d";
+  let data = null;
+
+  const SECTIONS = [
+    ["sales", "المبيعات والطلبات", "receipt", "الإيرادات، الطلبات، طرق الدفع، أداء الموظفين"],
+    ["catalog", "الكتالوج والمخزون", "package", "المنتجات، الفئات، المصادر، المخزون"],
+    ["clients", "العملاء", "users", "التسجيلات، المشترون المتكررون، أفضل العملاء"],
+    ["carts", "سلات التسوق", "shopping-cart", "السلات النشطة والمتروكة"],
+    ["wallet", "المحافظ", "wallet", "الأرصدة والحركات"],
+    ["marketing", "التسويق", "badge-percent", "الكوبونات والعروض والإعلانات"],
+    ["merchants", "التجار والمتاجر", "store", "حالات التجار ومبيعاتهم"],
+    ["staff", "الفريق والنشاط", "user-cog", "الموظفون وسجل العمليات"],
+    ["support", "الدعم الفني", "life-buoy", "التذاكر حسب الحالة والأولوية"],
+    ["settings", "الإعدادات", "settings", "العملات وطرق الدفع والسياسات"],
+  ];
+  const TONE = { pending: "warn", processing: "info", shipped: "info", delivered: "ok", completed: "ok", cancelled: "bad", rejected: "bad", active: "ok", suspended: "bad", inactive: "neutral", open: "warn", in_progress: "info", closed: "ok", high: "bad", medium: "warn", low: "neutral" };
+  const SOURCE = { shein: "SHEIN", amazon: "Amazon", aliexpress: "AliExpress", alibaba: "Alibaba", noon: "Noon", temu: "Temu", trendyol: "Trendyol", unknown: "محلي / غير محدد" };
+  const ACTOR = { user: "المدراء", employee: "الموظفون", merchant: "التجار", anonymous: "زوار" };
+  const TXN = { deposit: "إيداع", refund: "استرداد", payment: "دفع", withdraw: "سحب" };
+
+  const secHead = ([id, title, ic, sub]) => `<div class="sec-title sec" id="${id}"><span class="ic-box">${icon(ic, 20)}</span><div><h2>${title}</h2><p>${sub}</p></div></div>`;
+  const kpi = (label, value, ic, tone = "", d = null, sub = "") => `
+    <div class="kpi"><div class="k-top"><span class="k-label">${label}</span><span class="k-icon ${tone}">${icon(ic, 18)}</span></div>
+    <div class="k-value">${value}</div><div class="k-sub">${d !== null && d !== undefined ? `${BS.delta(d)} <span>عن الفترة السابقة</span>` : sub || "&nbsp;"}</div></div>`;
+  const card = (title, ic, inner, span = "span-6", sub = "") => `<section class="card ${span}"><div class="card-h"><div><h3>${icon(ic, 18)} ${title}</h3>${sub ? `<p>${sub}</p>` : ""}</div></div>${inner}</section>`;
+  const slot = (id) => `<div id="${id}"></div>`;
+
+  function render() {
+    const d = data;
+    const sym = d.currency?.symbol || "";
+    const money = (v) => fmt.money(v, sym);
+    const avail = SECTIONS.filter(([k]) => d[k]);
+    document.getElementById("jumps").innerHTML = avail.map(([k, t, i]) => `<button data-jump="${k}">${icon(i, 16)} ${t}</button>`).join("");
+    if (!avail.length) {
+      body.innerHTML = `<div class="card" style="margin-top:18px">${BS.emptyState("لا توجد تحليلات متاحة لصلاحياتك")}</div>`;
+      return;
+    }
+    let html = "";
+    const S = Object.fromEntries(SECTIONS.map((s) => [s[0], s]));
+
+    if (d.sales) {
+      const k = d.sales.kpis, dl = d.sales.deltas || {};
+      html += secHead(S.sales) + `<div class="kpis cols-3">
+        ${kpi("الإيرادات", money(k.revenue), "banknote", "", dl.revenue)}
+        ${kpi("عدد الطلبات", fmt.num(k.orders), "receipt", "", dl.orders)}
+        ${kpi("متوسط قيمة الطلب", money(k.aov), "coins", "ok", dl.aov)}
+        ${kpi("المشترون", fmt.num(k.buyers), "users", "", dl.buyers)}
+        ${kpi("طلبات مكتملة", fmt.num(k.completed), "circle-check", "ok", null, `${fmt.num(k.pending)} بانتظار المعالجة`)}
+        ${kpi("نسبة الإلغاء", fmt.pct(k.cancel_rate), "circle-x", k.cancel_rate > 15 ? "bad" : "warn", null, `${fmt.num(k.cancelled)} طلب ملغي/مرفوض`)}
+      </div><div class="grid grid-12">
+        ${card("الإيرادات اليومية", "trending-up", slot("c-rev"), "span-6")}
+        ${card("عدد الطلبات اليومي", "chart-line", slot("c-ord"), "span-6")}
+        ${card("حالات الطلبات", "list-checks", slot("c-status"), "span-4")}
+        ${card("طرق الدفع", "credit-card", slot("c-pay"), "span-4")}
+        ${card("نوع الشحن", "truck", slot("c-ship"), "span-4")}
+        ${card("المنتجات الأكثر مبيعاً", "flame", slot("c-top"), "span-7", "حسب الكمية المباعة")}
+        ${card("أوقات الطلب خلال اليوم", "clock", slot("c-hour"), "span-5", "متى يطلب العملاء")}
+        ${card("أداء الموظفين", "user-cog", slot("t-emp"), "span-12", `${fmt.num(k.unassigned_open)} طلب مفتوح غير معيّن لموظف`)}
+      </div>`;
+    }
+    if (d.catalog) {
+      const k = d.catalog.kpis;
+      html += secHead(S.catalog) + `<div class="kpis cols-3">
+        ${kpi("منتجات نشطة", fmt.num(k.active), "package", "", null, `من أصل ${fmt.num(k.total)} منتج`)}
+        ${kpi("أضيفت في الفترة", fmt.num(k.added), "plus", "ok")}
+        ${kpi("بانتظار الاعتماد", fmt.num(k.pending), "hourglass", k.pending ? "warn" : "")}
+        ${kpi("نفد مخزونها", fmt.num(k.out_of_stock), "ban", k.out_of_stock ? "bad" : "ok", null, `${fmt.num(k.low_stock)} مخزون منخفض`)}
+        ${kpi("قيمة المخزون (بيع)", money(k.stock_value), "boxes", "", null, `التكلفة: ${money(k.stock_cost)}`)}
+        ${kpi("متوسط السعر", money(k.avg_price), "tags", "", null, `${fmt.num(k.categories)} فئة · ${fmt.num(k.brands)} ماركة`)}
+      </div><div class="grid grid-12">
+        ${card("المنتجات حسب الفئة", "layers", slot("c-cat"), "span-6")}
+        ${card("مصدر المنتجات", "globe", slot("c-src"), "span-6")}
+        ${card("حسب الماركة", "tags", slot("c-brand"), "span-6")}
+        ${card("حسب المتجر", "store", slot("c-store"), "span-6")}
+        ${card("أقل المنتجات مخزوناً", "triangle-alert", slot("l-low"), "span-12")}
+      </div>`;
+    }
+    if (d.clients) {
+      const k = d.clients.kpis;
+      html += secHead(S.clients) + `<div class="kpis cols-3">
+        ${kpi("إجمالي العملاء", fmt.num(k.total), "users")}
+        ${kpi("عملاء جدد", fmt.num(k.new_clients), "user-plus", "ok", d.clients.deltas?.new_clients)}
+        ${kpi("نسبة التحويل لمشترين", fmt.pct(k.conversion), "trending-up", "", null, `${fmt.num(k.buyers)} عميل اشترى`)}
+        ${kpi("العملاء المتكررون", fmt.pct(k.repeat_rate), "refresh-cw", "ok", null, `${fmt.num(k.repeat_buyers)} عميل اشترى أكثر من مرة`)}
+        ${kpi("دخول عبر Google", fmt.num(k.google), "globe")}
+      </div><div class="grid grid-12">
+        ${card("التسجيلات اليومية", "user-plus", slot("c-signup"), "span-6")}
+        ${card("أفضل العملاء إنفاقاً", "crown", slot("t-clients"), "span-6")}
+      </div>`;
+    }
+    const smallRow = [];
+    if (d.carts) {
+      const k = d.carts.kpis;
+      smallRow.push(card("سلات التسوق", "shopping-cart", `<div class="mini-kpi" style="margin-bottom:14px">
+        <div><small>سلات نشطة</small><b>${fmt.num(k.carts)}</b></div><div><small>القطع</small><b>${fmt.num(k.items)}</b></div>
+        <div><small>القيمة</small><b>${money(k.value)}</b></div><div><small>متروكة +يومين</small><b>${fmt.num(k.stale)}</b></div></div>${slot("c-cart")}`, "span-6", "الأكثر إضافة للسلة"));
+    }
+    if (d.wallet) {
+      const k = d.wallet.kpis;
+      smallRow.push(card("المحافظ", "wallet", `<div class="mini-kpi" style="margin-bottom:14px">
+        <div><small>إجمالي الأرصدة</small><b>${fmt.num(k.balance)}</b></div><div><small>محافظ برصيد</small><b>${fmt.num(k.funded)}</b></div><div><small>كل المحافظ</small><b>${fmt.num(k.wallets)}</b></div></div>${slot("c-wallet")}`, "span-6", "الحركات حسب النوع خلال الفترة"));
+    }
+    if (smallRow.length) html += secHead(d.carts ? S.carts : S.wallet) + `<div class="grid grid-12">${smallRow.join("")}</div>`;
+
+    if (d.marketing) {
+      const k = d.marketing.kpis;
+      html += secHead(S.marketing) + `<div class="kpis cols-3">
+        ${kpi("الكوبونات السارية", fmt.num(k.active_coupons), "ticket", "ok", null, `من أصل ${fmt.num(k.coupons)}`)}
+        ${kpi("العروض", fmt.num(k.offers), "badge-percent", "", null, `${fmt.num(k.offer_products)} منتج ضمن العروض`)}
+        ${kpi("الكروت الإعلانية النشطة", fmt.num(k.promo_cards), "megaphone")}
+        ${kpi("الأكثر مبيعاً", fmt.num(k.best_sellers), "flame", "", null, "مجموعات")}
+        ${kpi("وصل حديثاً", fmt.num(k.new_arrivals), "sparkles", "", null, "مجموعات")}
+        ${kpi("خصومات حصرية", fmt.num(k.exclusive_discounts), "gift", "", null, "مجموعات")}
+      </div>`;
+    }
+    if (d.merchants) {
+      html += secHead(S.merchants) + `<div class="grid grid-12">
+        ${card("حالات التجار", "store", slot("c-mstat"), "span-4", `${fmt.num(d.merchants.pending_products)} منتج بانتظار الاعتماد`)}
+        ${card("حالات المتاجر", "shopping-bag", slot("c-sstat"), "span-4")}
+        ${card("مبيعات التجار", "banknote", slot("c-mrev"), "span-4", "إجمالي قيمة منتجاتهم في الطلبات")}
+      </div>`;
+    }
+    if (d.staff) {
+      html += secHead(S.staff) + `<div class="grid grid-12">
+        ${card("حالات حسابات الموظفين", "user-cog", slot("c-estat"), "span-4")}
+        ${card("النشاط حسب نوع الحساب", "scroll-text", slot("c-act"), "span-4", "عدد العمليات المسجلة")}
+        ${card("الأكثر نشاطاً", "zap", slot("t-actors"), "span-4")}
+      </div>`;
+    }
+    if (d.support || d.settings) {
+      html += secHead(d.support ? S.support : S.settings) + `<div class="grid grid-12">
+        ${d.support ? card("التذاكر حسب الحالة", "life-buoy", slot("c-tstat"), "span-4", `${fmt.num(d.support.new_tickets)} تذكرة جديدة في الفترة`) : ""}
+        ${d.support ? card("التذاكر المفتوحة حسب الأولوية", "triangle-alert", slot("c-tpri"), "span-4") : ""}
+        ${d.settings ? card("إعدادات النظام", "settings", `<div class="mini-kpi">
+            <div><small>عملات مفعلة</small><b>${fmt.num(d.settings.currencies)}</b></div>
+            <div><small>طرق دفع مفعلة</small><b>${fmt.num(d.settings.payment_methods)}</b></div>
+            <div><small>السياسات</small><b>${fmt.num(d.settings.policies)}</b></div></div>`, "span-4") : ""}
+      </div>`;
+    }
+    body.innerHTML = html;
+    body.classList.remove("is-refreshing");
+    draw(d, money);
+  }
+
+  function table(head, rows) {
+    if (!rows.length) return BS.emptyState("لا توجد بيانات في هذه الفترة");
+    return `<div class="table-wrap"><table class="table"><thead><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
+  const el = (id) => document.getElementById(id);
+  const kv = (rows, map = {}) => rows.map((r) => ({ label: map[r.key] || BS.statusLabel(r.key) || r.key, value: r.count, tone: TONE[r.key] || "neutral" }));
+
+  function draw(d, money) {
+    if (d.sales) {
+      const s = d.sales;
+      C.line(el("c-rev"), { data: s.series, series: [{ name: "الإيرادات", key: "revenue" }], format: money });
+      C.line(el("c-ord"), { data: s.series, series: [{ name: "الطلبات", key: "orders", color: "--s3" }], format: (v) => fmt.num(v) });
+      C.share(el("c-status"), { data: kv(s.by_status) });
+      C.bars(el("c-pay"), { data: s.by_payment.map((r) => ({ label: r.key, value: r.count })), valueLabel: "طلبات" });
+      C.bars(el("c-ship"), { data: s.by_shipping.map((r) => ({ label: r.key === "home" ? "توصيل للمنزل" : r.key === "pickup" ? "استلام" : r.key, value: r.count })), valueLabel: "طلبات" });
+      C.bars(el("c-top"), { data: s.top_products.map((r) => ({ label: r.name, value: r.quantity })), valueLabel: "الكمية" });
+      C.columns(el("c-hour"), { data: s.by_hour.map((h) => ({ label: `${h.hour}:00`, value: h.count })), valueLabel: "طلبات" });
+      el("t-emp").innerHTML = table(["الموظف", "طلبات معيّنة", "مكتملة", "بانتظار", "نسبة الإنجاز"],
+        s.employees.map((e) => [esc(e.name), fmt.num(e.assigned), fmt.num(e.completed), fmt.num(e.pending),
+          `<div style="display:flex;align-items:center;gap:8px;min-width:120px"><div class="progress" style="flex:1"><span style="width:${e.assigned ? Math.round((e.completed / e.assigned) * 100) : 0}%"></span></div><b class="num">${e.assigned ? Math.round((e.completed / e.assigned) * 100) : 0}%</b></div>`]));
+    }
+    if (d.catalog) {
+      const c = d.catalog;
+      C.bars(el("c-cat"), { data: c.by_category.map((r) => ({ label: r.key, value: r.count })), valueLabel: "منتجات" });
+      C.share(el("c-src"), { data: c.by_source.map((r) => ({ label: SOURCE[r.key] || r.key, value: r.count })) });
+      C.bars(el("c-brand"), { data: c.by_brand.map((r) => ({ label: r.key, value: r.count })), valueLabel: "منتجات", color: "--s3" });
+      C.bars(el("c-store"), { data: c.by_store.map((r) => ({ label: r.key, value: r.count })), valueLabel: "منتجات", color: "--s3" });
+      el("l-low").innerHTML = c.low_stock.length
+        ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px">${c.low_stock.map((p) => `
+          <a class="list-row" href="/admin/products/index.html?edit=${p.id}" style="border:1px solid var(--line)">
+            <img class="thumb sm" src="${esc(img(p.main_image))}" alt="" loading="lazy">
+            <div class="grow"><b class="truncate">${esc(p.name)}</b><small>في المخزون</small></div>
+            <span class="badge ${Number(p.stock_quantity) === 0 ? "bad" : "warn"}">${fmt.num(p.stock_quantity)}</span></a>`).join("")}</div>`
+        : BS.emptyState("لا توجد منتجات بمخزون منخفض", "", "circle-check");
+    }
+    if (d.clients) {
+      C.line(el("c-signup"), { data: d.clients.series, series: [{ name: "تسجيلات", key: "signups", color: "--s3" }], format: (v) => fmt.num(v) });
+      el("t-clients").innerHTML = table(["العميل", "الطلبات", "الإنفاق"], d.clients.top.map((r) => [`<b>${esc(r.name)}</b><div class="muted ltr" style="font-size:.78rem">${esc(r.phone || "")}</div>`, fmt.num(r.orders), money(r.spent)]));
+    }
+    if (d.carts) C.bars(el("c-cart"), { data: d.carts.top.map((r) => ({ label: r.name, value: r.quantity })), valueLabel: "قطعة في السلات" });
+    if (d.wallet) C.bars(el("c-wallet"), { data: d.wallet.by_type.map((r) => ({ label: TXN[r.key] || r.key, value: r.amount })), valueLabel: "المبلغ", format: (v) => fmt.num(v) });
+    if (d.merchants) {
+      C.share(el("c-mstat"), { data: kv(d.merchants.by_status) });
+      C.share(el("c-sstat"), { data: kv(d.merchants.stores_by_status) });
+      C.bars(el("c-mrev"), { data: d.merchants.revenue.map((r) => ({ label: r.key, value: r.revenue })), valueLabel: "المبيعات", format: (v) => fmt.num(v) });
+    }
+    if (d.staff) {
+      C.share(el("c-estat"), { data: kv(d.staff.by_status) });
+      C.bars(el("c-act"), { data: d.staff.activity.map((r) => ({ label: ACTOR[r.key] || r.key, value: r.count })), valueLabel: "عمليات" });
+      el("t-actors").innerHTML = d.staff.top_actors.length
+        ? `<div class="list">${d.staff.top_actors.map((a) => `<div class="list-row"><span class="avatar sm">${esc((a.actor_name || "?")[0])}</span><div class="grow"><b class="truncate">${esc(a.actor_name)}</b><small>${ACTOR[a.actor_type] || ""}</small></div><span class="badge accent plain">${fmt.num(a.actions)}</span></div>`).join("")}</div>`
+        : BS.emptyState("لا يوجد نشاط في الفترة");
+    }
+    if (d.support) {
+      C.share(el("c-tstat"), { data: kv(d.support.by_status) });
+      C.share(el("c-tpri"), { data: kv(d.support.open_by_priority) });
+    }
+  }
+
+  async function load() {
+    body.classList.add("is-refreshing");
+    try {
+      data = await api(`/api/admin/analytics?period=${period}`);
+      render();
+      const h = location.hash.slice(1);
+      if (h && document.getElementById(h)) document.getElementById(h).scrollIntoView({ behavior: "smooth" });
+    } catch (e) {
+      body.classList.remove("is-refreshing");
+      BS.toast(e.message, "bad");
+    }
+  }
+
+  document.querySelectorAll("#period button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.p === period);
+    b.addEventListener("click", () => {
+      period = b.dataset.p;
+      document.querySelectorAll("#period button").forEach((x) => x.classList.toggle("active", x === b));
+      history.replaceState(null, "", `?period=${period}${location.hash}`);
+      load();
+    });
+  });
+  document.getElementById("jumps").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-jump]");
+    if (b) document.getElementById(b.dataset.jump)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  document.getElementById("exportBtn").addEventListener("click", () => {
+    if (!data?.sales) return BS.toast("لا توجد بيانات مبيعات للتصدير", "warn");
+    BS.exportCsv(`store-sales-${period}.csv`, data.sales.series.map((r) => ({ التاريخ: r.day, الطلبات: r.orders, الإيرادات: r.revenue })));
+  });
+  load();
+});
+</script>
+</body>
+</html>

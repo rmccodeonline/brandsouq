@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>الموظفون والصلاحيات · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="employees" data-title="الموظفون والصلاحيات">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>الموظفون والصلاحيات</h2><p>طلبات الانضمام، بيانات الموظفين، حسابات الدخول، والصلاحيات الدقيقة لكل موظف</p></div>
+    <div class="page-actions"><button class="btn" id="addBtn" data-i="user-plus">موظف جديد</button></div>
+  </div>
+  <div class="tabs" id="tabs">
+    <button data-t="pending">طلبات الانضمام <span class="count hidden" id="nPending"></span></button>
+    <button data-t="active">النشطون</button>
+    <button data-t="other">موقوف / مرفوض</button>
+    <button data-t="all">الكل</button>
+  </div>
+  <section class="card flush">
+    <div style="padding:16px 16px 0"><div class="toolbar"><div class="search grow"><span data-i="search"></span><input class="input" id="q" placeholder="بحث بالاسم أو البريد أو الوظيفة…"></div></div></div>
+    <div class="table-wrap"><table class="table responsive"><thead><tr><th>الموظف</th><th>الوظيفة</th><th>الحالة</th><th>الصلاحيات</th><th>آخر دخول</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast, badge } = BS;
+  let items = [], catalog = [], presets = {};
+  let tab = BS.param("tab") || "active";
+  const rows = document.getElementById("rows");
+  const PRESET_LABELS = { employee: "موظف عام", orders: "الطلبات والتوصيل", catalog: "المنتجات والتسويق", support: "الدعم الفني", finance: "المالية والمحافظ", manager: "مدير عمليات" };
+
+  async function load() {
+    rows.innerHTML = BS.skeletonRows(6, 5);
+    try {
+      const [list, perms] = await Promise.all([api("/api/employees"), catalog.length ? null : api("/api/permissions")]);
+      items = list;
+      if (perms) { catalog = perms.permissions; presets = perms.presets; }
+      const n = items.filter((e) => e.status === "pending").length;
+      const el = document.getElementById("nPending"); el.textContent = n; el.classList.toggle("hidden", !n);
+      if (!BS.param("tab") && n && tab === "active" && !load.done) tab = "pending";
+      load.done = true;
+      render();
+    } catch (e) { rows.innerHTML = `<tr><td colspan="6">${BS.emptyState(e.message)}</td></tr>`; }
+  }
+  function render() {
+    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.t === tab));
+    const q = document.getElementById("q").value.trim().toLowerCase();
+    const list = items.filter((e) => (tab === "all" || (tab === "pending" && e.status === "pending") || (tab === "active" && e.status === "active") || (tab === "other" && ["suspended", "rejected"].includes(e.status))) && (!q || `${e.name} ${e.email || ""} ${e.position || ""}`.toLowerCase().includes(q)));
+    rows.innerHTML = list.length ? list.map((e) => `<tr>
+      <td class="main" data-label="الموظف"><div class="cell-main"><span class="avatar">${esc((e.name || "?")[0])}</span><div><b>${esc(e.name)}</b><small class="ltr">${esc(e.email || "بدون بريد")}</small></div></div></td>
+      <td data-label="الوظيفة">${esc(e.position || "—")}${e.phone ? `<div class="muted ltr" style="font-size:.78rem">${esc(e.phone)}</div>` : ""}</td>
+      <td data-label="الحالة">${badge(e.status, e.status === "pending" ? "بانتظار الاعتماد" : null)} ${e.has_login ? "" : `<span class="badge plain" title="لا يملك كلمة مرور">بدون دخول</span>`}
+        ${e.identity_status ? `<button class="badge ${ID_BADGE[e.identity_status]?.[1] || "plain"}" data-identity="${e.id}" style="cursor:pointer;border:0">${icon("shield-check", 12)} ${ID_BADGE[e.identity_status]?.[0] || e.identity_status}</button>` : (e.status === "pending" ? `<span class="badge plain">بلا وثائق</span>` : "")}
+        ${e.open_tasks ? `<span class="badge info">${fmt.num(e.open_tasks)} مهمة</span>` : ""}</td>
+      <td data-label="الصلاحيات"><button class="btn ghost xs" data-perms="${e.id}">${icon("shield-check", 14)} ${fmt.num(e.permissions.length)} صلاحية</button></td>
+      <td data-label="آخر دخول">${fmt.ago(e.last_login_at)}</td>
+      <td class="t-actions"><div class="btn-row">
+        ${e.status === "pending" ? `<button class="btn ok xs" data-st="active" data-id="${e.id}">${icon("check", 14)} اعتماد</button><button class="btn danger-soft xs" data-st="rejected" data-id="${e.id}">رفض</button>` : ""}
+        ${e.status === "active" ? `<button class="btn soft xs" data-tasks="${e.id}">${icon("list-checks", 14)} المهام</button><button class="btn ghost xs" data-st="suspended" data-id="${e.id}">${icon("ban", 14)} إيقاف</button>` : ""}
+        ${["suspended", "rejected"].includes(e.status) ? `<button class="btn ok xs" data-st="active" data-id="${e.id}">تفعيل</button>` : ""}
+        <button class="btn soft xs icon" data-edit="${e.id}" title="تعديل البيانات">${icon("pencil", 14)}</button>
+        <button class="btn soft xs icon" data-pw="${e.id}" title="كلمة المرور">${icon("key-round", 14)}</button>
+        <button class="btn danger-soft xs icon" data-del="${e.id}" title="حذف">${icon("trash-2", 14)}</button>
+      </div></td></tr>`).join("") : `<tr><td colspan="6">${BS.emptyState(tab === "pending" ? "لا توجد طلبات انضمام" : "لا يوجد موظفون", "", "user-cog")}</td></tr>`;
+  }
+  const find = (id) => items.find((e) => String(e.id) === String(id));
+  const ID_BADGE = { pending: ["الهوية قيد المراجعة", "warn"], verified: ["هوية موثقة", "ok"], rejected: ["الهوية مرفوضة", "bad"] };
+
+  // مراجعة الهوية: الصور تُفك تشفيرها على الخادم ولا تُخزن في المتصفح، وكل اطلاع يُسجل في سجل التدقيق
+  async function openIdentity(e) {
+    let d;
+    try { d = (await api(`/api/admin/employees/${e.id}/identity`)).identity; } catch (err) { toast(err.message, "bad"); return; }
+    const docs = d.documents.map((x) => `<figure style="margin:0"><figcaption class="muted" style="margin-bottom:4px">${esc(x.label)}</figcaption>
+      <a href="/api/admin/employees/${e.id}/identity/documents/${x.id}" target="_blank" rel="noopener"><img src="/api/admin/employees/${e.id}/identity/documents/${x.id}" alt="${esc(x.label)}" style="width:100%;max-height:260px;object-fit:contain;border-radius:10px;background:#0001"></a></figure>`).join("");
+    const m = BS.modal({ title: `هوية ${e.name}`, icon: "shield-check", size: "wide",
+      body: `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-bottom:14px">
+          <div><small class="muted">الحالة</small><div>${ID_BADGE[d.status] ? `<span class="badge ${ID_BADGE[d.status][1]}">${ID_BADGE[d.status][0]}</span>` : esc(d.status)}</div></div>
+          <div><small class="muted">نوع الوثيقة</small><div><b>${esc(d.id_type_label)}</b></div></div>
+          <div><small class="muted">تاريخ الميلاد كما أدخله</small><div class="ltr">${esc(d.birth_date)} <b>(${fmt.num(d.age)} سنة)</b></div></div>
+        </div>
+        <div class="alert info" style="margin-bottom:10px">طابِق الاسم وتاريخ الميلاد مع صورة الوثيقة، وطابِق الوجه مع الصورة الشخصية. رقم الوثيقة لا يُكتب ولا يُخزن.</div>
+        ${d.reject_reason ? `<div class="alert bad" style="margin-bottom:10px">سبب الرفض السابق: ${esc(d.reject_reason)}</div>` : ""}
+        ${d.missing.length ? `<div class="alert warn" style="margin-bottom:10px">لم يرفع بعد: ${d.missing.map((k) => esc(d.kinds[k])).join("، ")}</div>` : ""}
+        <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">${docs || `<div class="muted">لا توجد صور مرفوعة</div>`}</div>
+        <div class="field" style="margin-top:14px"><label>تاريخ الميلاد حسب الوثيقة (صحّحه إن اختلف، ويُعاد فحص 18+ عليه)</label><input class="input ltr" type="date" id="birth" value="${esc(d.birth_date)}"></div>
+        <div class="field"><label>سبب الرفض (يظهر للمتقدم)</label><input class="input" id="reason" maxlength="300" placeholder="مثال: صورة الوثيقة غير واضحة"></div>`,
+      actions: [
+        { label: "تأكيد الهوية", icon: "user-check", onClick: async (mm, btn) => {
+          BS.busy(btn, true);
+          try { await api(`/api/admin/employees/${e.id}/identity`, { method: "PUT", body: { decision: "verify", birth_date: mm.body.querySelector("#birth").value || undefined } }); toast("تم التحقق من الهوية، يمكنك اعتماد الحساب الآن", "ok"); load(); }
+          catch (err) { toast(err.message, "bad"); return false; } } },
+        { label: "رفض الوثائق", kind: "danger-soft", onClick: async (mm) => {
+          const reason = mm.body.querySelector("#reason").value.trim();
+          if (!reason) { toast("اكتب سبب الرفض", "warn"); return false; }
+          try { await api(`/api/admin/employees/${e.id}/identity`, { method: "PUT", body: { decision: "reject", reason } }); toast("تم رفض الوثائق وإشعار المتقدم", "ok"); load(); }
+          catch (err) { toast(err.message, "bad"); return false; } } },
+        { label: "إغلاق", kind: "ghost" },
+      ] });
+  }
+
+  const PRIORITY = { urgent: ["عاجلة", "bad"], high: ["مهمة", "warn"], normal: ["عادية", "plain"], low: ["منخفضة", "plain"] };
+  const TASK_ST = { open: ["مفتوحة", "plain"], in_progress: ["قيد التنفيذ", "info"], done: ["منجزة", "ok"], cancelled: ["ملغاة", "bad"] };
+  async function openTasks(e) {
+    const m = BS.modal({ title: `مهام ${e.name}`, icon: "list-checks", size: "wide",
+      body: `<form class="form" id="tf">
+          <div class="field full"><label>المهمة الجديدة <span class="req">*</span></label><input class="input" name="title" maxlength="140" placeholder="مثال: جرد رف الساعات"></div>
+          <div class="field full"><label>التفاصيل</label><textarea class="input" name="details" rows="2" maxlength="2000"></textarea></div>
+          <div class="field"><label>الأولوية</label><select class="input" name="priority">${Object.entries(PRIORITY).map(([k, v]) => `<option value="${k}" ${k === "normal" ? "selected" : ""}>${v[0]}</option>`).join("")}</select></div>
+          <div class="field"><label>موعد التسليم</label><input class="input ltr" type="datetime-local" name="due_at"></div>
+          <div class="field"><label>رقم طلب مرتبط (اختياري)</label><input class="input ltr" type="number" min="1" name="order_id"></div>
+        </form><div id="tl" style="margin-top:14px"></div>`,
+      actions: [{ label: "إسناد المهمة", icon: "send", onClick: async (mm, btn) => {
+        const f = mm.body.querySelector("#tf");
+        const title = f.title.value.trim();
+        if (!title) { toast("اكتب عنوان المهمة", "warn"); return false; }
+        BS.busy(btn, true);
+        try {
+          await api("/api/admin/employee-tasks", { method: "POST", body: { employee_id: e.id, title, details: f.details.value.trim(), priority: f.priority.value,
+            due_at: f.due_at.value ? new Date(f.due_at.value).toISOString() : null, order_id: f.order_id.value || undefined } });
+          toast("تم إسناد المهمة وإشعار الموظف", "ok"); f.reset(); f.priority.value = "normal"; list(); load();
+        } catch (err) { toast(err.message, "bad"); }
+        BS.busy(btn, false); return false;
+      } }, { label: "إغلاق", kind: "ghost" }] });
+    const tl = m.body.querySelector("#tl");
+    async function list() {
+      try {
+        const { tasks } = await api(`/api/admin/employee-tasks?employee_id=${e.id}`);
+        tl.innerHTML = tasks.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>المهمة</th><th>الأولوية</th><th>الحالة</th><th>الموعد</th><th></th></tr></thead><tbody>${tasks.map((t) => `<tr>
+          <td><b>${esc(t.title)}</b>${t.note ? `<div class="muted" style="font-size:.8rem">ملاحظة الموظف: ${esc(t.note)}</div>` : ""}</td>
+          <td><span class="badge ${PRIORITY[t.priority]?.[1]}">${PRIORITY[t.priority]?.[0] || t.priority}</span></td>
+          <td><span class="badge ${TASK_ST[t.status]?.[1]}">${TASK_ST[t.status]?.[0] || t.status}</span>${t.overdue ? ` <span class="badge bad">متأخرة</span>` : ""}</td>
+          <td class="ltr">${t.due_at ? esc(new Date(t.due_at).toLocaleString("ar")) : "—"}</td>
+          <td>${["open", "in_progress"].includes(t.status) ? `<button class="btn danger-soft xs" data-cancel="${t.id}">إلغاء</button>` : `<button class="btn ghost xs icon" data-tdel="${t.id}" title="حذف">${icon("trash-2", 14)}</button>`}</td></tr>`).join("")}</tbody></table></div>`
+          : BS.emptyState("لا توجد مهام لهذا الموظف", "", "list-checks");
+      } catch (err) { tl.innerHTML = BS.emptyState(err.message); }
+    }
+    tl.addEventListener("click", async (ev) => {
+      const c = ev.target.closest("[data-cancel]"), d = ev.target.closest("[data-tdel]");
+      try {
+        if (c) await api(`/api/admin/employee-tasks/${c.dataset.cancel}`, { method: "PUT", body: { status: "cancelled" } });
+        if (d) await api(`/api/admin/employee-tasks/${d.dataset.tdel}`, { method: "DELETE" });
+        if (c || d) { list(); load(); }
+      } catch (err) { toast(err.message, "bad"); }
+    });
+    list();
+  }
+  const genPw = () => { const c = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz"; const d = "23456789"; const a = [...crypto.getRandomValues(new Uint32Array(10))].map((n, i) => (i % 3 === 2 ? d[n % d.length] : c[n % c.length])); return a.join(""); };
+
+  async function setAccount(id, body, msg) {
+    try { await api(`/api/employees/${id}/account`, { method: "PUT", body }); toast(msg, "ok"); load(); BS.refreshCounts?.(); } catch (e) { toast(e.message, "bad"); }
+  }
+
+  function permsForm(selected = []) {
+    return `<div class="toolbar"><span class="muted">قالب جاهز:</span><div class="opts" id="presets">${Object.keys(presets).map((k) => `<span class="opt" data-preset="${k}">${PRESET_LABELS[k] || k}</span>`).join("")}</div></div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px" id="pgrid">${catalog.map((p) => `
+        <label class="check"><input type="checkbox" value="${p.key}" ${selected.includes(p.key) ? "checked" : ""}><span>${esc(p.label)}<small class="ltr">${p.key}</small></span></label>`).join("")}</div>`;
+  }
+  function bindPresets(root) {
+    root.querySelector("#presets").addEventListener("click", (e) => {
+      const k = e.target.closest("[data-preset]")?.dataset.preset; if (!k) return;
+      const set = new Set(presets[k] || []);
+      root.querySelectorAll("#pgrid input").forEach((i) => (i.checked = set.has(i.value)));
+    });
+  }
+  const readPerms = (root) => [...root.querySelectorAll("#pgrid input:checked")].map((i) => i.value);
+
+  function openPerms(e) {
+    const m = BS.modal({ title: `صلاحيات ${e.name}`, icon: "shield-check", size: "wide", body: permsForm(e.permissions),
+      actions: [{ label: "حفظ الصلاحيات", icon: "save", onClick: async () => setAccount(e.id, { permissions: readPerms(m.body) }, "تم حفظ الصلاحيات") }, { label: "إلغاء", kind: "ghost" }] });
+    bindPresets(m.body);
+  }
+  function openEdit(e = null) {
+    const m = BS.modal({ title: e ? `تعديل: ${e.name}` : "موظف جديد", icon: "user-cog", size: e ? "" : "wide",
+      body: `<form class="form" id="f">
+        <div class="field"><label>الاسم <span class="req">*</span></label><input class="input" name="name" value="${esc(e?.name || "")}"></div>
+        <div class="field"><label>البريد (اسم الدخول)</label><input class="input ltr" type="email" name="email" value="${esc(e?.email || "")}"></div>
+        <div class="field"><label>الهاتف</label><input class="input ltr" name="phone" value="${esc(e?.phone || "")}"></div>
+        <div class="field"><label>الوظيفة</label><input class="input" name="position" value="${esc(e?.position || "")}"></div>
+        <div class="field"><label>الراتب</label><input class="input" type="number" min="0" name="salary" value="${esc(e?.salary ?? 0)}"></div>
+        ${e ? "" : `<div class="field"><label>كلمة المرور (اختياري)</label><div class="input-group"><input class="input ltr" name="password" autocomplete="new-password"><button type="button" class="btn ghost icon" id="gen" title="توليد">${icon("sparkles", 16)}</button></div><div class="hint">بدونها لن يستطيع الموظف الدخول حتى تعيّنها</div></div>
+        <div class="field full"><label>الصلاحيات</label>${permsForm(presets.employee || [])}</div>`}
+      </form>`,
+      actions: [{ label: "حفظ", icon: "save", onClick: async (mm, btn) => {
+        const f = mm.body.querySelector("#f");
+        const body = Object.fromEntries(["name", "email", "phone", "position", "salary"].map((k) => [k, f[k].value.trim()]));
+        if (!body.name) { toast("الاسم مطلوب", "warn"); return false; }
+        BS.busy(btn, true);
+        if (e) await api(`/api/employees/${e.id}`, { method: "PUT", body });
+        else await api("/api/employees", { method: "POST", body: { ...body, password: f.password.value.trim() || undefined, permissions: readPerms(mm.body) } });
+        toast("تم الحفظ", "ok"); load();
+      } }, { label: "إلغاء", kind: "ghost" }] });
+    if (!e) { bindPresets(m.body); m.body.querySelector("#gen").addEventListener("click", () => (m.body.querySelector("[name=password]").value = genPw())); }
+  }
+  function openPw(e) {
+    const m = BS.modal({ title: `كلمة مرور ${e.name}`, icon: "key-round", size: "narrow",
+      body: `<div class="field"><label>كلمة المرور الجديدة</label><div class="input-group"><input class="input ltr" id="pw" autocomplete="new-password"><button type="button" class="btn ghost icon" id="gen">${icon("sparkles", 16)}</button><button type="button" class="btn ghost icon" id="cp">${icon("copy", 16)}</button></div>
+        <div class="hint">سلّمها للموظف بطريقة آمنة. سيتم إنهاء كل جلساته الحالية.</div></div>`,
+      actions: [{ label: "تعيين", icon: "save", onClick: async () => {
+        const pw = m.body.querySelector("#pw").value.trim();
+        if (!pw) { toast("أدخل كلمة المرور", "warn"); return false; }
+        if (!e.email) { toast("أضف بريداً للموظف أولاً", "warn"); return false; }
+        await setAccount(e.id, { password: pw }, "تم تعيين كلمة المرور");
+      } }, { label: "إلغاء", kind: "ghost" }] });
+    m.body.querySelector("#gen").addEventListener("click", () => (m.body.querySelector("#pw").value = genPw()));
+    m.body.querySelector("#cp").addEventListener("click", () => BS.copy(m.body.querySelector("#pw").value));
+  }
+
+  rows.addEventListener("click", async (ev) => {
+    const g = (a) => ev.target.closest(`[data-${a}]`);
+    if (g("st")) {
+      const b = g("st"), st = b.dataset.st, e = find(b.dataset.id);
+      if (st !== "active" && !(await BS.confirm({ title: "تأكيد", message: st === "rejected" ? `رفض طلب انضمام ${e.name}؟` : `إيقاف حساب ${e.name} وإنهاء جلساته فوراً؟`, okLabel: "تأكيد", danger: true }))) return;
+      if (st === "active" && e.status === "pending" && e.identity_status !== "verified") {
+        // الخادم يرفض الاعتماد قبل التحقق من الهوية؛ المتقدمون القدامى بلا وثائق يحتاجون تجاوزاً صريحاً يُسجل
+        if (e.identity_status) { toast("راجع هوية المتقدم ووثائقه وأكّدها أولاً", "warn"); openIdentity(e); return; }
+        if (!(await BS.confirm({ title: "اعتماد بدون تحقق من الهوية", message: `${e.name} قدّم قبل إضافة التحقق من الهوية والعمر. هل تحققت من هويته وأن عمره 18 سنة فأكثر بنفسك؟ سيُسجل هذا الاعتماد باسمك.`, okLabel: "نعم، اعتماد", danger: true }))) return;
+        return setAccount(e.id, { status: st, override_identity: true }, "تم الاعتماد");
+      }
+      setAccount(e.id, { status: st }, st === "active" ? (e.status === "pending" ? "تم الاعتماد ومنح الصلاحيات الافتراضية" : "تم التفعيل") : "تم التحديث");
+    }
+    if (g("identity")) openIdentity(find(g("identity").dataset.identity));
+    if (g("tasks")) openTasks(find(g("tasks").dataset.tasks));
+    if (g("perms")) openPerms(find(g("perms").dataset.perms));
+    if (g("edit")) openEdit(find(g("edit").dataset.edit));
+    if (g("pw")) openPw(find(g("pw").dataset.pw));
+    if (g("del")) {
+      const e = find(g("del").dataset.del);
+      if (await BS.confirm({ title: "حذف الموظف", message: `حذف ${e.name} نهائياً؟ سيتم إلغاء تعيينه من الطلبات.`, okLabel: "حذف", danger: true })) {
+        try { await api(`/api/employees/${e.id}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+      }
+    }
+  });
+  document.getElementById("tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) { tab = b.dataset.t; render(); } });
+  document.getElementById("q").addEventListener("input", BS.debounce(render, 200));
+  document.getElementById("addBtn").addEventListener("click", () => openEdit());
+  load();
+});
+</script>
+</body>
+</html>

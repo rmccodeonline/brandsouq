@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>مناديب ومكاتب الشحن · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+  <script src="/js/app/map-picker.js"></script>
+</head>
+<body data-page="couriers" data-title="مناديب الشحن">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>مناديب ومكاتب الشحن</h2><p>المكاتب الداخلية هي نقاط الانطلاق داخل اليمن، والمكاتب الخارجية تشحن من بلد النشأة إلى مكتب وصول داخلي. المناديب يجلبون المنتجات ويُرسل لهم الطلب عبر واتساب.</p></div>
+    <div class="page-actions">
+      <a class="btn ghost" href="/admin/pages/delivery.html" data-i="map-pin">قواعد التوصيل</a>
+      <a class="btn ghost" href="/admin/pages/settings.html" data-i="settings">عنوان المخزن</a>
+      <button class="btn" id="add" data-i="plus">إضافة مندوب</button>
+    </div>
+  </div>
+  <div class="tabs" id="tabs">
+    <button class="active" data-tab="couriers">المناديب</button>
+    <button data-tab="offices">المكاتب</button>
+  </div>
+  <section class="card flush" data-panel="couriers">
+    <div class="table-wrap"><table class="table responsive"><thead><tr><th>المندوب</th><th>واتساب</th><th>المكتب / المنطقة</th><th>طلبات أُرسلت له</th><th>آخر إرسال</th><th>الحالة</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+  <section data-panel="offices" hidden>
+    <section class="card" style="margin-bottom:14px"><div id="officesMap"></div></section>
+    <section class="card flush">
+      <div class="table-wrap"><table class="table responsive"><thead><tr><th>المكتب</th><th>النوع</th><th>المكان</th><th>الشحن الدولي</th><th>المرتبطون</th><th>الحالة</th><th></th></tr></thead><tbody id="orows"></tbody></table></div>
+    </section>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast, badge } = BS;
+  let list = [], offices = [], tab = "couriers", overview = null;
+  const rows = document.getElementById("rows");
+  const orows = document.getElementById("orows");
+  const addBtn = document.getElementById("add");
+  const SCOPE = { local: "داخلي (اليمن)", external: "خارجي" };
+  const pt = (o) => BSMap.valid(o.latitude, o.longitude);
+
+  async function loadOffices() {
+    try { offices = (await api("/api/delivery/offices")).offices || []; }
+    catch (e) { offices = []; orows.innerHTML = `<tr><td colspan="7">${BS.emptyState(e.message)}</td></tr>`; return; }
+    renderOffices();
+  }
+  async function load() {
+    rows.innerHTML = BS.skeletonRows(4, 7);
+    try { list = (await api("/api/admin/couriers")).couriers || []; render(); }
+    catch (e) { rows.innerHTML = `<tr><td colspan="7">${BS.emptyState(e.message)}</td></tr>`; }
+  }
+  function render() {
+    rows.innerHTML = list.length ? list.map((c) => `<tr>
+      <td class="main" data-label="المندوب"><b>${esc(c.name)}</b>${c.notes ? `<div class="muted" style="font-size:12px">${esc(c.notes)}</div>` : ""}</td>
+      <td data-label="واتساب"><a class="ltr" href="https://wa.me/${esc(c.phone)}" target="_blank" rel="noopener">${icon("phone", 14)} ${esc(c.phone)}</a></td>
+      <td data-label="المكتب / المنطقة">${c.office_name ? `<b>${esc(c.office_name)}</b><div class="muted" style="font-size:12px">${esc(c.area || "")}</div>` : esc(c.area || "—")}</td>
+      <td data-label="طلبات أُرسلت له">${fmt.num(c.orders_count || 0)}</td>
+      <td data-label="آخر إرسال">${c.last_sent_at ? fmt.ago(c.last_sent_at) : "—"}</td>
+      <td data-label="الحالة">${c.is_active ? badge("approved", "مفعّل") : badge("rejected", "موقوف")}</td>
+      <td class="t-actions">
+        <button class="btn soft xs" data-edit="${c.id}">${icon("pencil", 14)} تعديل</button>
+        <button class="btn ghost xs" data-del="${c.id}">${icon("trash-2", 14)}</button>
+      </td></tr>`).join("")
+      : `<tr><td colspan="7">${BS.emptyState("لا يوجد مناديب بعد", "أضف مندوباً ليظهر للموظفين عند إرسال الطلبات", "truck")}</td></tr>`;
+  }
+  function officeOptions(selected, filter = () => true, empty = "— بدون مكتب —") {
+    return `<option value="">${empty}</option>` + offices.filter(filter).map((o) =>
+      `<option value="${o.id}" ${Number(selected) === o.id ? "selected" : ""}>${esc(o.name)} · ${SCOPE[o.scope] || o.scope}${o.is_active ? "" : " (موقوف)"}</option>`).join("");
+  }
+  function form(c = {}) {
+    const isNew = !c.id;
+    BS.modal({
+      title: isNew ? "إضافة مندوب" : "تعديل المندوب",
+      icon: "truck",
+      size: "narrow",
+      body: `<form class="form" onsubmit="return false">
+        <div class="field full"><label>الاسم</label><input class="input" name="name" maxlength="120" value="${esc(c.name || "")}"></div>
+        <div class="field full"><label>رقم الواتساب (بالصيغة الدولية)</label><input class="input ltr" name="phone" inputmode="tel" placeholder="967771234567" value="${esc(c.phone || "")}"></div>
+        <div class="field full"><label>المكتب التابع له</label><select class="select" name="office_id">${officeOptions(c.office_id)}</select></div>
+        <div class="field full"><label>المنطقة</label><input class="input" name="area" maxlength="120" placeholder="مثال: تعز - القاهرة" value="${esc(c.area || "")}"></div>
+        <div class="field full"><label>ملاحظات</label><input class="input" name="notes" maxlength="500" value="${esc(c.notes || "")}"></div>
+        <label class="check full"><input type="checkbox" name="is_active" ${isNew || c.is_active ? "checked" : ""}> مفعّل (يظهر للموظفين)</label>
+      </form>`,
+      actions: [
+        {
+          label: "حفظ", icon: "check",
+          onClick: async (m, btn) => {
+            const f = m.body.querySelector("form");
+            const body = { name: f.name.value.trim(), phone: f.phone.value.trim(), office_id: f.office_id.value || null, area: f.area.value.trim(), notes: f.notes.value.trim(), is_active: f.is_active.checked ? 1 : 0 };
+            if (!body.name || !body.phone) { toast("الاسم ورقم الواتساب مطلوبان", "warn"); return false; }
+            BS.busy(btn, true);
+            const r = await api(isNew ? "/api/admin/couriers" : `/api/admin/couriers/${c.id}`, { method: isNew ? "POST" : "PUT", body });
+            toast(r.message, "ok");
+            load(); loadOffices();
+          },
+        },
+        { label: "إلغاء", kind: "ghost" },
+      ],
+    });
+  }
+
+  /* ------------------------------ المكاتب ------------------------------ */
+  function renderOffices() {
+    orows.innerHTML = offices.length ? offices.map((o) => `<tr>
+      <td class="main" data-label="المكتب"><b>${esc(o.name)}</b>${o.phone ? `<div class="muted ltr" style="font-size:12px">${esc(o.phone)}</div>` : ""}</td>
+      <td data-label="النوع">${o.scope === "external" ? badge("pending", "خارجي") : badge("approved", "داخلي")}</td>
+      <td data-label="المكان">${esc([o.country, o.governorate, o.city].filter(Boolean).join(" - ") || "—")}${pt(o) ? "" : ` <span class="chip" style="color:var(--bad)">بلا موقع</span>`}</td>
+      <td data-label="الشحن الدولي">${o.scope === "external" ? `${fmt.money(o.intl_fee || 0, "ر.س")}<div class="muted" style="font-size:12px">يصل إلى: ${esc(o.arrival_office_name || "—")}</div>` : "—"}</td>
+      <td data-label="المرتبطون">${fmt.num(o.stores_count || 0)} متجر · ${fmt.num(o.couriers_count || 0)} مندوب</td>
+      <td data-label="الحالة">${o.is_active ? badge("approved", "مفعّل") : badge("rejected", "موقوف")}</td>
+      <td class="t-actions">
+        <button class="btn soft xs" data-oedit="${o.id}">${icon("pencil", 14)} تعديل</button>
+        <button class="btn ghost xs" data-odel="${o.id}">${icon("trash-2", 14)}</button>
+      </td></tr>`).join("")
+      : `<tr><td colspan="7">${BS.emptyState("لا توجد مكاتب بعد", "أضف مكتباً داخلياً أولاً، ثم المكاتب الخارجية التي تشحن إليه", "building-2")}</td></tr>`;
+    drawOverview();
+  }
+  async function drawOverview() {
+    if (tab !== "offices") return;
+    const el = document.getElementById("officesMap");
+    if (!overview) overview = await BSMap.picker(el, { readonly: true, height: 320 });
+    const map = overview.map();
+    if (!map) return;
+    overview.layers?.forEach((l) => l.remove());
+    overview.layers = [];
+    const pts = [];
+    for (const o of offices) {
+      const p = pt(o);
+      if (!p) continue;
+      pts.push([p.lat, p.lng]);
+      overview.layers.push(overview.addMarker(p, { color: o.scope === "external" ? "#d97706" : "#1456c8", title: `${o.name} · ${SCOPE[o.scope]}` }));
+    }
+    overview.refresh();
+    if (pts.length) overview.fitTo(pts.map(([lat, lng]) => ({ lat, lng })), 13);
+  }
+  function officeForm(o = {}) {
+    const isNew = !o.id;
+    let picker = null;
+    const m = BS.modal({
+      title: isNew ? "إضافة مكتب" : "تعديل المكتب",
+      icon: "building-2",
+      size: "wide",
+      body: `<form class="form" onsubmit="return false">
+        <div class="field"><label>اسم المكتب <span class="req">*</span></label><input class="input" name="name" maxlength="120" value="${esc(o.name || "")}"></div>
+        <div class="field"><label>النوع</label><select class="select" name="scope">
+          <option value="local" ${o.scope !== "external" ? "selected" : ""}>داخلي (داخل اليمن)</option>
+          <option value="external" ${o.scope === "external" ? "selected" : ""}>خارجي (في بلد النشأة)</option></select></div>
+        <div class="field ext"><label>البلد <span class="req">*</span></label><input class="input" name="country" maxlength="80" placeholder="مثال: السعودية، الصين" value="${esc(o.scope === "external" ? o.country || "" : "")}"></div>
+        <div class="field ext"><label>رسوم الشحن إلى اليمن (ر.س) <span class="req">*</span></label><input class="input ltr" name="intl_fee" type="number" min="0" step="0.01" value="${esc(o.intl_fee ?? 0)}"></div>
+        <div class="field ext full"><label>مكتب الوصول داخل اليمن <span class="req">*</span></label><select class="select" name="arrival_office_id">${officeOptions(o.arrival_office_id, (x) => x.scope === "local" && x.id !== o.id, "— اختر المكتب الداخلي —")}</select>
+          <div class="hint">الشحنات من هذا المكتب تصل إليه، ومنه تُحسب مسافة التوصيل للعميل.</div></div>
+        <div class="field"><label>المحافظة</label><input class="input" name="governorate" maxlength="120" value="${esc(o.governorate || "")}"></div>
+        <div class="field"><label>المدينة</label><input class="input" name="city" maxlength="120" value="${esc(o.city || "")}"></div>
+        <div class="field"><label>العنوان</label><input class="input" name="address" maxlength="500" value="${esc(o.address || "")}"></div>
+        <div class="field"><label>هاتف / واتساب</label><input class="input ltr" name="phone" inputmode="tel" value="${esc(o.phone || "")}"></div>
+        <div class="field full"><label>موقع المكتب على الخريطة <span class="req">*</span></label><div id="officePicker"></div></div>
+        <label class="check full"><input type="checkbox" name="is_active" ${isNew || o.is_active ? "checked" : ""}> مفعّل</label>
+      </form>`,
+      actions: [
+        {
+          label: "حفظ", icon: "check",
+          onClick: async (mm, btn) => {
+            const f = mm.body.querySelector("form");
+            const p = picker && picker.get();
+            const body = {
+              name: f.name.value.trim(), scope: f.scope.value, country: f.country.value.trim(), intl_fee: f.intl_fee.value,
+              arrival_office_id: f.arrival_office_id.value || null, governorate: f.governorate.value.trim(), city: f.city.value.trim(),
+              address: f.address.value.trim(), phone: f.phone.value.trim(), latitude: p?.lat ?? null, longitude: p?.lng ?? null,
+              is_active: f.is_active.checked ? 1 : 0,
+            };
+            if (!body.name) { toast("اسم المكتب مطلوب", "warn"); return false; }
+            if (!p) { toast("حدد موقع المكتب على الخريطة", "warn"); return false; }
+            if (body.scope === "external" && (!body.country || !body.arrival_office_id)) { toast("اكتب البلد واختر مكتب الوصول داخل اليمن", "warn"); return false; }
+            BS.busy(btn, true);
+            const r = await api(isNew ? "/api/admin/delivery/offices" : `/api/admin/delivery/offices/${o.id}`, { method: isNew ? "POST" : "PUT", body });
+            toast(r.message, "ok");
+            loadOffices();
+          },
+        },
+        { label: "إلغاء", kind: "ghost" },
+      ],
+    });
+    const f = m.body.querySelector("form");
+    const sync = () => m.body.querySelectorAll(".ext").forEach((x) => (x.hidden = f.scope.value !== "external"));
+    f.scope.addEventListener("change", sync);
+    sync();
+    BSMap.picker(m.body.querySelector("#officePicker"), { lat: o.latitude, lng: o.longitude, height: 300 }).then((p) => (picker = p));
+  }
+
+  rows.addEventListener("click", async (ev) => {
+    const e = ev.target.closest("[data-edit]"), d = ev.target.closest("[data-del]");
+    if (e) form(list.find((c) => c.id === Number(e.dataset.edit)));
+    if (d) {
+      const c = list.find((x) => x.id === Number(d.dataset.del));
+      if (!(await BS.confirm({ title: "حذف المندوب", message: `حذف ${c.name}؟ إذا أُرسلت له طلبات سابقاً سيتم إيقافه بدل الحذف.`, okLabel: "حذف", danger: true }))) return;
+      try { toast((await api(`/api/admin/couriers/${c.id}`, { method: "DELETE" })).message, "ok"); load(); }
+      catch (err) { toast(err.message, "bad"); }
+    }
+  });
+  orows.addEventListener("click", async (ev) => {
+    const e = ev.target.closest("[data-oedit]"), d = ev.target.closest("[data-odel]");
+    if (e) officeForm(offices.find((o) => o.id === Number(e.dataset.oedit)));
+    if (d) {
+      const o = offices.find((x) => x.id === Number(d.dataset.odel));
+      if (!(await BS.confirm({ title: "حذف المكتب", message: `حذف ${o.name}؟ إذا كان مرتبطاً بمتاجر أو مناديب أو مكاتب خارجية سيتم إيقافه بدل الحذف.`, okLabel: "حذف", danger: true }))) return;
+      try { toast((await api(`/api/admin/delivery/offices/${o.id}`, { method: "DELETE" })).message, "ok"); loadOffices(); }
+      catch (err) { toast(err.message, "bad"); }
+    }
+  });
+  function setTab(t) {
+    tab = t;
+    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === t));
+    document.querySelectorAll("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== t));
+    addBtn.innerHTML = `${icon("plus", 16)}<span>${t === "offices" ? "إضافة مكتب" : "إضافة مندوب"}</span>`;
+    try { history.replaceState(null, "", t === "offices" ? "#offices" : location.pathname); } catch {}
+    if (t === "offices") drawOverview();
+  }
+  document.getElementById("tabs").addEventListener("click", (ev) => { const b = ev.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); });
+  addBtn.addEventListener("click", () => (tab === "offices" ? officeForm() : form()));
+  if (location.hash === "#offices") setTab("offices");
+  load();
+  loadOffices();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>المحافظ · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="wallet" data-title="المحافظ">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>محافظ العملاء</h2><p>الأرصدة، سجل الحركات، والإيداع أو السحب اليدوي</p></div>
+  </div>
+  <section class="kpis" id="stats"></section>
+  <section class="card flush">
+    <div style="padding:16px 16px 0"><div class="toolbar">
+      <div class="search grow"><span data-i="search"></span><input class="input" id="q" placeholder="بحث باسم العميل أو الهاتف…"></div>
+      <select class="select" id="fBal" style="width:auto"><option value="">كل المحافظ</option><option value="pos">برصيد</option><option value="zero">رصيد صفر</option></select>
+    </div></div>
+    <div class="table-wrap"><table class="table responsive">
+      <thead><tr><th>العميل</th><th>التواصل</th><th>الرصيد</th><th>آخر تحديث</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast } = BS;
+  const canManage = BS.can("wallet.manage");
+  const TYPES = { deposit: ["إيداع", "ok", "+"], refund: ["استرداد", "ok", "+"], payment: ["دفع", "bad", "−"], withdraw: ["سحب", "bad", "−"] };
+  let items = [];
+  const rows = document.getElementById("rows");
+
+  async function load() {
+    rows.innerHTML = BS.skeletonRows(5, 5);
+    try { items = (await api("/api/client/wallets")).wallets; render(); }
+    catch (e) { rows.innerHTML = `<tr><td colspan="5">${BS.emptyState(e.message)}</td></tr>`; }
+  }
+  function render() {
+    const total = items.reduce((a, w) => a + (Number(w.balance) || 0), 0);
+    document.getElementById("stats").innerHTML = [
+      ["إجمالي الأرصدة", fmt.num(total), "wallet", ""],
+      ["محافظ برصيد", fmt.num(items.filter((w) => w.balance > 0).length), "coins", "ok"],
+      ["كل المحافظ", fmt.num(items.length), "users", ""],
+    ].map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${v}</div></div>`).join("");
+    const q = document.getElementById("q").value.trim().toLowerCase(), b = document.getElementById("fBal").value;
+    const list = items.filter((w) => (!q || `${w.client_name} ${w.client_phone} ${w.client_email}`.toLowerCase().includes(q)) && (!b || (b === "pos" ? w.balance > 0 : !w.balance)));
+    rows.innerHTML = list.length ? list.map((w) => `<tr>
+      <td class="main" data-label="العميل"><div class="cell-main"><span class="avatar sm">${esc((w.client_name || "?")[0])}</span><div><b>${esc(w.client_name || `عميل #${w.client_id}`)}</b><small>#${w.client_id}</small></div></div></td>
+      <td data-label="التواصل" class="ltr">${esc(w.client_phone || w.client_email || "—")}</td>
+      <td data-label="الرصيد"><b class="num" style="font-size:1.05rem">${fmt.num(w.balance)}</b></td>
+      <td data-label="آخر تحديث">${fmt.ago(w.updated_at)}</td>
+      <td class="t-actions"><div class="btn-row"><button class="btn soft xs" data-open="${w.client_id}">${icon("eye", 14)} الحركات</button>
+        ${canManage ? `<button class="btn ok xs" data-tx="${w.client_id}">${icon("plus", 14)} حركة</button>` : ""}</div></td></tr>`).join("")
+      : `<tr><td colspan="5">${BS.emptyState("لا توجد محافظ", "", "wallet")}</td></tr>`;
+  }
+  async function open(id) {
+    const d = BS.drawer({ title: "حركات المحفظة", body: `<div class="skel" style="height:200px"></div>`,
+      footer: canManage ? `<button class="btn ok" data-tx>${icon("plus", 16)} حركة جديدة</button><button class="btn danger-soft" data-delw>${icon("trash-2", 16)} حذف المحفظة</button>` : "" });
+    try {
+      const w = await api(`/api/client/wallet?client_id=${id}`);
+      d.body.innerHTML = `<div class="kpi" style="margin-bottom:14px"><div class="k-label">${esc(w.wallet.client_name)}</div><div class="k-value">${fmt.num(w.wallet.balance)}</div><div class="k-sub">الرصيد الحالي</div></div>
+        <div class="list">${w.transactions.map((x) => { const [l, tone, sign] = TYPES[x.type] || [x.type, "", ""]; return `<div class="list-row">
+          <span class="k-icon ${tone}" style="width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--${tone}-soft);color:var(--${tone})">${icon(sign === "+" ? "arrow-down-right" : "arrow-up-right", 16)}</span>
+          <div class="grow"><b>${esc(l)}</b><small>${fmt.datetime(x.created_at)}${x.note ? " · " + esc(x.note) : ""}${x.created_by ? ` · بواسطة ${esc(x.created_by)}` : ""}</small></div>
+          <b class="num" style="color:var(--${tone})">${sign}${fmt.num(x.amount)}</b></div>`; }).join("") || BS.emptyState("لا توجد حركات بعد", "", "wallet")}</div>`;
+    } catch (e) { d.body.innerHTML = BS.emptyState(e.message); }
+    d.footer?.querySelector("[data-tx]")?.addEventListener("click", () => { d.close(); txForm(id); });
+    d.footer?.querySelector("[data-delw]")?.addEventListener("click", async () => {
+      if (!(await BS.confirm({ title: "حذف المحفظة", message: "سيتم حذف المحفظة وكل حركاتها نهائياً.", okLabel: "حذف", danger: true }))) return;
+      try { await api(`/api/client/wallet?client_id=${id}`, { method: "DELETE" }); toast("تم الحذف", "ok"); d.close(); load(); } catch (e) { toast(e.message, "bad"); }
+    });
+  }
+  function txForm(id) {
+    const w = items.find((x) => x.client_id === id);
+    BS.modal({ title: `حركة على محفظة ${w?.client_name || ""}`, icon: "wallet", size: "narrow",
+      body: `<form class="form" id="f" style="grid-template-columns:1fr">
+        <div class="field"><label>نوع الحركة</label><div class="seg" id="type" style="width:100%"><button type="button" data-t="deposit" class="active" style="flex:1">إيداع</button><button type="button" data-t="refund" style="flex:1">استرداد</button><button type="button" data-t="withdraw" style="flex:1">سحب</button></div></div>
+        <div class="field"><label>المبلغ</label><input class="input" type="number" min="0.01" step="0.01" name="amount"></div>
+        <div class="field"><label>ملاحظة / مرجع</label><input class="input" name="note" placeholder="مثال: تعويض طلب #120"></div>
+        <div class="notice"><span>${icon("info", 16)}</span><span>الرصيد الحالي: <b>${fmt.num(w?.balance)}</b>. العملية تُسجَّل باسمك في سجل التدقيق.</span></div></form>`,
+      actions: [{ label: "تنفيذ", icon: "check", kind: "ok", onClick: async (m, btn) => {
+        const f = m.body.querySelector("#f");
+        const type = m.body.querySelector("#type .active").dataset.t;
+        if (!(Number(f.amount.value) > 0)) { toast("أدخل مبلغاً صحيحاً", "warn"); return false; }
+        BS.busy(btn, true);
+        const r = await api("/api/client/wallet/transaction", { method: "POST", body: { client_id: id, amount: Number(f.amount.value), type, note: f.note.value } });
+        toast(`تم. الرصيد الجديد: ${fmt.num(r.new_balance)}`, "ok");
+        load();
+      } }, { label: "إلغاء", kind: "ghost" }],
+    }).body.querySelector("#type").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-t]"); if (!b) return;
+      e.currentTarget.querySelectorAll("button").forEach((x) => x.classList.toggle("active", x === b));
+    });
+  }
+  rows.addEventListener("click", (e) => {
+    const o = e.target.closest("[data-open]")?.dataset.open, t = e.target.closest("[data-tx]")?.dataset.tx;
+    if (o) open(Number(o));
+    if (t) txForm(Number(t));
+  });
+  document.getElementById("q").addEventListener("input", BS.debounce(render, 200));
+  document.getElementById("fBal").addEventListener("change", render);
+  load();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+   <script>
+
+(function () {
+
+    const user = localStorage.getItem("user");
+
+    if (!user) {
+        window.location.replace("../login");
+        return;
+    }
+
+    try {
+
+        const userData = JSON.parse(user);
+
+        if (userData.role !== "customer") {
+            window.location.replace("../login");
+            return;
+        }
+
+    } catch (error) {
+
+        localStorage.removeItem("user");
+        window.location.replace("../login");
+
+    }
+
+})();
+</script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>السوق | لوحة تحكم المتجر</title>
+    <!-- أيقونة الموقع Favicon -->
+    <link rel="icon" type="image/png" href="assets/images/logo.png">
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+    <style>
+    /* --- Styles & Reset --- */
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+}
+
+body {
+    background: linear-gradient(135deg, #EBF3FA 0%, #DCE8F5 100%);
+    min-height: 100vh;
+    display: flex;
+    color: #1C1C1E;
+    overflow-x: hidden;
+}
+
+.app-container {
+    display: flex;
+    width: 100vw;
+    height: 100vh;
+    padding: 16px;
+    gap: 20px;
+}
+
+/* --- 1. Telegram Sidebar Base (Desktop) --- */
+.sidebar {
+    width: 88px;
+    height: calc(100vh - 32px);
+    background: rgba(255, 255, 255, 0.6);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1.5px solid rgba(255, 255, 255, 0.85);
+    border-radius: 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 0;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.04);
+    z-index: 100;
+    transition: all 0.3s ease;
+}
+
+/* --- ضبط حجم الشعار في القائمة الجانبية --- */
+.sidebar-brand {
+    width: 38px;          /* تصغير الحاوية الخارجية */
+    height: 38px;
+    border-radius: 12px;   /* انحناء ناعم متناسق مع النمط */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.8);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+    margin: 0 auto 24px auto; /* محاذاة في المنتصف وتقليل الهامش السفلي */
+    padding: 5px;         /* حماية الشعار من الالتصاق بالحواف */
+    box-sizing: border-box;
+}
+
+.brand-logo-img {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;  /* المحافظة على أبعاد الشعار الأصلية دون تشويه */
+}
+.nav-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    align-items: center;
+    flex: 1;
+}
+
+.nav-item {
+    width: 56px;
+    height: 56px;
+    border-radius: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #8E8E93;
+    cursor: pointer;
+    transition: all 0.25s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.nav-item:hover {
+    color: #007AFF;
+    background: rgba(255, 255, 255, 0.5);
+}
+
+.nav-item.active {
+    background: #007AFF;
+    color: #ffffff;
+    box-shadow: 0 6px 16px rgba(0, 122, 255, 0.35);
+}
+
+.user-avatar {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: #D1D1D6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #8E8E93;
+}
+
+.online-indicator {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 12px;
+    height: 12px;
+    background: #34C759;
+    border: 2px solid #ffffff;
+    border-radius: 50%;
+}
+
+/* --- 2. Main Layout & Header --- */
+.main-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    overflow-y: auto;
+    padding-left: 8px;
+}
+
+.header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 8px;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.header-title h1 {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+}
+
+.header-title p {
+    font-size: 14px;
+    color: #8E8E93;
+    margin-top: 2px;
+}
+
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+/* iOS Switch */
+.ios-switch-container {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: #8E8E93;
+}
+
+.switch {
+    position: relative;
+    display: inline-block;
+    width: 46px;
+    height: 28px;
+}
+
+.switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.slider {
+    position: absolute;
+    cursor: pointer;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background-color: #E9E9EA;
+    transition: .3s;
+    border-radius: 34px;
+}
+
+.slider:before {
+    position: absolute;
+    content: "";
+    height: 24px;
+    width: 24px;
+    left: 2px;
+    bottom: 2px;
+    background-color: white;
+    transition: .3s;
+    border-radius: 50%;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+}
+
+input:checked + .slider {
+    background-color: #34C759;
+}
+
+input:checked + .slider:before {
+    transform: translateX(18px);
+}
+
+.search-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.65);
+    backdrop-filter: blur(10px);
+    border: 1px solid #ffffff;
+    padding: 8px 14px;
+    border-radius: 16px;
+    color: #8E8E93;
+}
+
+.search-box input {
+    border: none;
+    background: transparent;
+    outline: none;
+    font-size: 14px;
+    color: #1C1C1E;
+    width: 140px;
+}
+
+/* --- 3. Dynamic Content Box --- */
+#dynamicContent {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.4);
+    backdrop-filter: blur(15px);
+    border: 1.5px dashed rgba(255, 255, 255, 0.8);
+    border-radius: 24px;
+    color: #8E8E93;
+    font-size: 15px;
+    margin-bottom: 8px;
+    min-height: 250px;
+}
+
+/* ========================================================= */
+/* --- 📱 MEDIA QUERIES (التجاوب الشامل لكافة الشاشات) --- */
+/* ========================================================= */
+
+/* الشاشات المتوسطة والصغيرة (الهواتف والأجهزة اللوحية العمودية) */
+@media screen and (max-width: 768px) {
+    .app-container {
+        flex-direction: column;
+        padding: 12px;
+        height: 100vh;
+        gap: 12px;
+    }
+
+    /* تحويل القائمة الجانبية إلى شريط سفلي عائم */
+    .sidebar {
+        position: fixed;
+        bottom: 12px;
+        left: 12px;
+        right: 12px;
+        width: calc(100% - 24px);
+        height: 64px;
+        flex-direction: row;
+        justify-content: space-between;
+        padding: 0 16px;
+        border-radius: 24px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+    }
+
+    .sidebar-brand, .user-avatar {
+        display: none; /* إخفاء الشعار والصورة على الجوال لاستغلال المساحة */
+    }
+
+    .nav-list {
+        flex-direction: row;
+        justify-content: space-around;
+        gap: 0;
+    }
+
+    .nav-item {
+        width: 44px;
+        height: 44px;
+        border-radius: 14px;
+    }
+
+    /* إعادة ضبط الهيدر والمحتوى في الجوال */
+    .main-content {
+        padding-left: 0;
+        padding-bottom: 76px; /* ترك مساحة للشريط السفلي العائم */
+    }
+
+    .header {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .header-actions {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .search-box {
+        flex: 1;
+    }
+
+    .search-box input {
+        width: 100%;
+    }
+}
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        <!-- مكان تحميل القائمة الجانبية -->
+        <div id="sidebarContainer"></div>
+
+        <main class="main-content">
+            <!-- مكان تحميل الهيدر -->
+            <div id="headerContainer"></div>
+
+            <!-- حاوية المحتوى الفارغة التي سيتم ملؤها ببيانات مستقبلاً -->
+            <section id="dynamicContent">
+                <span>المحتوى فارغ - جاهز للربط بالبيانات مستقبلاً</span>
+            </section>
+        </main>
+    </div>
+
+    <!-- Script لتضمين الأجزاء والتحكم بالتنقل -->
+    <script>
+        async function loadComponent(containerId, fileUrl) {
+            try {
+                const response = await fetch(fileUrl);
+                if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+                const html = await response.text();
+                document.getElementById(containerId).innerHTML = html;
+            } catch (error) {
+                console.error(`خطأ في تحميل المكون: ${fileUrl}`, error);
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            // 1. تحميل القائمة والهيدر
+            await loadComponent('sidebarContainer', 'sidebar.html');
+            await loadComponent('headerContainer', 'header.html');
+
+            // 2. إضافة التفاعلية للقائمة الجانبية
+            const navItems = document.querySelectorAll('.nav-item');
+            navItems.forEach(item => {
+                item.addEventListener('click', function() {
+                    navItems.forEach(i => i.classList.remove('active'));
+                    this.classList.add('active');
+
+                    // تحديث عنوان الصفحة حسب التبويب
+                    const pageName = this.getAttribute('data-page');
+                    updateHeaderTitle(pageName);
+                });
+            });
+        });
+
+        function updateHeaderTitle(page) {
+            const titleEl = document.getElementById('pageTitle');
+            const subTitleEl = document.getElementById('pageSubTitle');
+
+            const pageTitles = {
+                'home': { title: 'الرئيسية', sub: 'إليك نظرة عامة على البيانات والأنشطة' },
+                'analytics': { title: 'التحليلات والإحصائيات', sub: 'متابعة المؤشرات الحيوية والمبيعات' },
+                'orders': { title: 'إدارة الطلبات', sub: 'عرض وإدارة طلبات العملاء اليومية' },
+                'customers': { title: 'قائمة العملاء', sub: 'إدارة وتتبع بيانات المستخدمين' },
+                'settings': { title: 'إعدادات النظام', sub: 'التحكم في خيارات المنصة والتفضيلات' }
+            };
+
+            if (pageTitles[page]) {
+                titleEl.textContent = pageTitles[page].title;
+                subTitleEl.textContent = pageTitles[page].sub;
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>السياسات · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="policies" data-title="السياسات">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>السياسات والشروط</h2><p>صفحات الخصوصية والشروط والاسترجاع — لكل سياسة رابط مباشر يفتحه التطبيق</p></div>
+    <div class="page-actions"><button class="btn" id="addBtn" data-i="plus">سياسة جديدة</button></div>
+  </div>
+  <div id="list"></div>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, toast } = BS;
+  const TYPES = { privacy: ["سياسة الخصوصية", "lock"], terms: ["الشروط والأحكام", "file-text"], refund: ["الإرجاع والاستبدال", "undo-2"], general: ["عام", "info"] };
+  let items = [];
+  const list = document.getElementById("list");
+  const link = (p) => `${location.origin}/api/policies/${encodeURIComponent(p.slug || p.id)}`;
+  async function load() {
+    list.innerHTML = `<div class="skel" style="height:200px"></div>`;
+    try { items = (await api("/api/policies")).policies; render(); } catch (e) { list.innerHTML = BS.emptyState(e.message); }
+  }
+  function render() {
+    list.innerHTML = items.length ? `<div class="grid grid-2">${items.map((p) => { const [tl, ti] = TYPES[p.type] || TYPES.general; return `
+      <article class="card">
+        <div class="card-h"><div><h3>${icon(ti, 18)} ${esc(p.title)}</h3><p>${tl} · آخر تحديث ${fmt.ago(p.updated_at)}</p></div></div>
+        <p class="muted" style="font-size:.86rem;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-bottom:12px">${esc(p.content || "")}</p>
+        <div class="input-group" style="margin-bottom:10px"><input class="input ltr" readonly value="${esc(link(p))}" style="height:38px;font-size:.8rem"><button class="btn ghost icon" data-copy="${esc(link(p))}" title="نسخ">${icon("copy", 15)}</button><a class="btn ghost icon" href="${esc(link(p))}" target="_blank" rel="noopener" title="معاينة">${icon("external-link", 15)}</a></div>
+        <div class="btn-row"><button class="btn soft sm" data-edit="${p.id}" style="flex:1">${icon("pencil", 15)} تعديل</button><button class="btn danger-soft sm icon" data-del="${p.id}">${icon("trash-2", 15)}</button></div>
+      </article>`; }).join("")}</div>` : `<div class="card">${BS.emptyState("لا توجد سياسات", "أضف سياسة الخصوصية والشروط", "file-text")}</div>`;
+  }
+  function openForm(p = null) {
+    BS.modal({ title: p ? `تعديل: ${p.title}` : "سياسة جديدة", icon: "file-text", size: "wide",
+      body: `<form class="form" id="f">
+        <div class="field"><label>العنوان <span class="req">*</span></label><input class="input" name="title" value="${esc(p?.title || "")}"></div>
+        <div class="field"><label>النوع</label><select class="select" name="type">${Object.entries(TYPES).map(([k, [l]]) => `<option value="${k}" ${(p?.type || "general") === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div class="field full"><label>الرابط المخصص (Slug)</label><input class="input ltr" name="slug" value="${esc(p?.slug || "")}" placeholder="privacy-policy"><div class="hint">حروف إنجليزية وأرقام وشرطات — يُولّد تلقائياً إن تُرك فارغاً</div></div>
+        <div class="field full"><label>المحتوى <span class="req">*</span></label><textarea class="textarea" name="content" style="min-height:300px">${esc(p?.content || "")}</textarea></div></form>`,
+      actions: [{ label: "حفظ", icon: "save", onClick: async (m, btn) => {
+        const f = m.body.querySelector("#f"); const body = Object.fromEntries(["title", "type", "slug", "content"].map((k) => [k, f[k].value.trim()]));
+        if (!body.title || !body.content) { toast("العنوان والمحتوى مطلوبان", "warn"); return false; }
+        if (p && !body.slug) body.slug = p.slug;
+        BS.busy(btn, true); await api(p ? `/api/policies/${p.id}` : "/api/policies", { method: p ? "PUT" : "POST", body }); toast("تم الحفظ", "ok"); load();
+      } }, { label: "إلغاء", kind: "ghost" }] });
+  }
+  list.addEventListener("click", async (e) => {
+    const g = (k) => e.target.closest(`[data-${k}]`)?.dataset[k];
+    if (g("copy")) BS.copy(g("copy"));
+    if (g("edit")) openForm(items.find((x) => String(x.id) === g("edit")));
+    if (g("del") && (await BS.confirm({ title: "حذف السياسة", message: "سيتوقف رابطها عن العمل في التطبيق.", okLabel: "حذف", danger: true }))) {
+      try { await api(`/api/policies/${g("del")}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); } catch (err) { toast(err.message, "bad"); }
+    }
+  });
+  document.getElementById("addBtn").addEventListener("click", () => openForm());
+  load();
+});
+</script>
+</body>
+</html>

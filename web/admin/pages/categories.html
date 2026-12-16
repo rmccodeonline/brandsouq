@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <title>الفئات · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body data-page="categories" data-title="الفئات">
+<div id="page" hidden>
+  <div class="page-head">
+    <div><h2>الفئات</h2><p>نظّم المنتجات في فئات تظهر للعملاء في التطبيق</p></div>
+    <div class="page-actions"><button class="btn" id="addBtn" data-i="plus">فئة جديدة</button></div>
+  </div>
+  <section class="kpis" id="stats"></section>
+  <section class="card">
+    <div class="toolbar">
+      <div class="search grow"><span data-i="search"></span><input class="input" id="q" placeholder="بحث باسم الفئة…"></div>
+      <select class="select" id="sort" style="width:auto"><option value="new">الأحدث</option><option value="count">الأكثر منتجات</option><option value="name">الاسم</option></select>
+    </div>
+    <div id="list"></div>
+  </section>
+</div>
+<script src="/js/app/shell.js"></script>
+<script>
+BS.ready.then(async () => {
+  const { api, esc, fmt, icon, img, toast } = BS;
+  const canManage = BS.can("products.manage");
+  if (!canManage) document.getElementById("addBtn").remove();
+  let items = [];
+  const list = document.getElementById("list");
+
+  async function load() {
+    list.innerHTML = `<div class="skel" style="height:240px"></div>`;
+    try { items = await api("/api/categories"); render(); }
+    catch (e) { list.innerHTML = BS.emptyState(e.message, "", "triangle-alert"); }
+  }
+  function render() {
+    const total = items.reduce((a, c) => a + (Number(c.products_count) || 0), 0);
+    document.getElementById("stats").innerHTML = [
+      ["عدد الفئات", fmt.num(items.length), "layers", ""],
+      ["منتجات مصنفة", fmt.num(total), "package", "ok"],
+      ["فئات فارغة", fmt.num(items.filter((c) => !Number(c.products_count)).length), "inbox", "warn"],
+    ].map(([l, v, i, t]) => `<div class="kpi"><div class="k-top"><span class="k-label">${l}</span><span class="k-icon ${t}">${icon(i, 18)}</span></div><div class="k-value">${v}</div></div>`).join("");
+    const q = document.getElementById("q").value.trim().toLowerCase();
+    const sort = document.getElementById("sort").value;
+    let rows = items.filter((c) => !q || `${c.name} ${c.description || ""}`.toLowerCase().includes(q));
+    if (sort === "count") rows = [...rows].sort((a, b) => b.products_count - a.products_count);
+    if (sort === "name") rows = [...rows].sort((a, b) => a.name.localeCompare(b.name, "ar"));
+    list.innerHTML = rows.length ? `<div class="p-grid">${rows.map((c) => `
+      <article class="p-card">
+        <div class="p-img" style="aspect-ratio:16/10"><img src="${esc(img(c.image))}" alt="" loading="lazy"></div>
+        <div class="p-body">
+          <div class="p-name" style="min-height:auto">${esc(c.name)}</div>
+          <div class="muted" style="font-size:.8rem;min-height:2.6em">${esc(c.description || "بدون وصف")}</div>
+          <div class="p-foot"><span class="badge accent plain">${fmt.num(c.products_count)} منتج</span>
+            ${canManage ? `<div class="btn-row"><button class="btn soft xs" data-edit="${c.id}">${icon("pencil", 14)} تعديل</button><button class="btn danger-soft xs icon" data-del="${c.id}" title="حذف">${icon("trash-2", 14)}</button></div>` : ""}
+          </div>
+          <a class="muted" style="font-size:.78rem" href="/admin/products/index.html?category=${c.id}">عرض المنتجات ←</a>
+        </div>
+      </article>`).join("")}</div>` : BS.emptyState("لا توجد فئات", canManage ? "ابدأ بإضافة أول فئة" : "", "layers");
+  }
+
+  function openForm(c = null) {
+    const m = BS.modal({
+      title: c ? `تعديل الفئة: ${c.name}` : "فئة جديدة",
+      icon: "layers",
+      body: `<form class="form" id="f"><div class="field full"><label>اسم الفئة <span class="req">*</span></label><input class="input" name="name" value="${esc(c?.name || "")}"></div>
+        <div class="field full"><label>الوصف</label><textarea class="textarea" name="description">${esc(c?.description || "")}</textarea></div>
+        <div class="field full"><label>صورة الفئة</label><div id="dz"></div></div></form>`,
+      actions: [{ label: "حفظ", icon: "save", onClick: async (mm, btn) => {
+        const f = mm.body.querySelector("#f");
+        if (!f.name.value.trim()) { toast("اسم الفئة مطلوب", "warn"); return false; }
+        const fd = new FormData();
+        fd.append("name", f.name.value.trim());
+        fd.append("description", f.description.value.trim());
+        if (dz.file()) fd.append("image_file", dz.file());
+        BS.busy(btn, true);
+        await api(c ? `/api/categories/${c.id}` : "/api/categories", { method: c ? "PUT" : "POST", form: fd });
+        toast("تم الحفظ", "ok");
+        load();
+      } }, { label: "إلغاء", kind: "ghost" }],
+    });
+    const dz = BS.dropzone(m.body.querySelector("#dz"), c?.image || null);
+  }
+
+  list.addEventListener("click", async (e) => {
+    const ed = e.target.closest("[data-edit]")?.dataset.edit, del = e.target.closest("[data-del]")?.dataset.del;
+    if (ed) openForm(items.find((c) => String(c.id) === ed));
+    if (del) {
+      const c = items.find((x) => String(x.id) === del);
+      if (!(await BS.confirm({ title: "حذف الفئة", message: `حذف "${c.name}"؟ لا يمكن حذف فئة مرتبطة بمنتجات نشطة.`, okLabel: "حذف", danger: true }))) return;
+      try { await api(`/api/categories/${c.id}`, { method: "DELETE" }); toast("تم الحذف", "ok"); load(); }
+      catch (err) { toast(err.message === "Cannot delete category because it is linked to active products." ? "لا يمكن حذف فئة مرتبطة بمنتجات نشطة" : err.message, "bad"); }
+    }
+  });
+  document.getElementById("q").addEventListener("input", BS.debounce(render, 200));
+  document.getElementById("sort").addEventListener("change", render);
+  document.getElementById("addBtn")?.addEventListener("click", () => openForm());
+  load();
+});
+</script>
+</body>
+</html>

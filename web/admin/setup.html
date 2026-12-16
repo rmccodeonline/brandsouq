@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a3d9e">
+  <meta name="robots" content="noindex">
+  <title>إعداد الأدمن الرئيسي · السوق</title>
+  <link rel="icon" type="image/png" href="/assets/images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app/icons.js"></script>
+  <script src="/js/app/core.js"></script>
+</head>
+<body>
+  <main class="auth">
+    <div class="auth-card wide glass">
+      <img class="auth-logo" src="/assets/images/logo.png" alt="السوق" onerror="this.style.visibility='hidden'">
+      <h1>إعداد الأدمن الرئيسي</h1>
+      <p class="sub">صفحة تُستخدم مرة واحدة فقط لإنشاء حساب مالك النظام</p>
+
+      <div id="state"><div class="skel" style="height:120px"></div></div>
+
+      <!-- حالة: تم الإعداد مسبقاً -->
+      <div id="done" class="hidden">
+        <div class="notice ok"><span data-i="circle-check"></span><span>تم إعداد الأدمن الرئيسي لهذا النظام. هذه الصفحة مغلقة الآن.</span></div>
+        <a class="btn block" href="/admin/login.html" style="margin-top:16px;height:48px" data-i="key-round">الذهاب لتسجيل الدخول</a>
+      </div>
+
+      <!-- حالة: مدير مسجّل يمكنه المطالبة بالملكية -->
+      <div id="claim" class="hidden">
+        <div class="notice"><span data-i="crown"></span><span>أنت مسجّل بحساب مدير، ولا يوجد مالك للنظام بعد. يمكنك أن تصبح الأدمن الرئيسي مباشرة.</span></div>
+        <button class="btn block" id="claimBtn" style="margin-top:16px;height:48px" data-i="crown">اجعلني الأدمن الرئيسي</button>
+        <div class="divider-text"><span>أو أنشئ حساباً جديداً للمالك</span></div>
+      </div>
+
+      <form class="form hidden" id="setupForm" novalidate>
+        <div class="field hidden" id="tokenField">
+          <label for="setup_token">رمز الإعداد <span class="req">*</span></label>
+          <div class="pw-wrap"><input class="input ltr" type="password" id="setup_token" name="setup_token" autocomplete="off"></div>
+          <div class="hint">يوجد مدراء في النظام بالفعل، لذلك يلزم الرمز السري <code class="ltr">ADMIN_SETUP_TOKEN</code> المضبوط في أسرار Cloudflare.</div>
+        </div>
+        <div class="field"><label for="name">الاسم الكامل <span class="req">*</span></label><input class="input" id="name" name="name" autocomplete="name"></div>
+        <div class="field"><label for="username">اسم المستخدم <span class="req">*</span></label><input class="input ltr" id="username" name="username" autocomplete="username" placeholder="owner"></div>
+        <div class="field"><label for="email">البريد الإلكتروني</label><input class="input ltr" type="email" id="email" name="email" autocomplete="email"></div>
+        <div class="field"><label for="password">كلمة المرور <span class="req">*</span></label>
+          <div class="pw-wrap"><input class="input ltr" type="password" id="password" name="password" autocomplete="new-password" data-strength="#bar"></div>
+          <div class="strength"><span id="bar"></span></div>
+          <div class="hint">10 أحرف على الأقل، تحتوي حروفاً وأرقاماً</div></div>
+        <div class="field"><label for="confirm">تأكيد كلمة المرور <span class="req">*</span></label>
+          <div class="pw-wrap"><input class="input ltr" type="password" id="confirm" name="confirm" autocomplete="new-password"></div></div>
+        <button class="btn block" type="submit" style="height:48px" data-i="shield-check">إنشاء حساب المالك</button>
+      </form>
+
+      <div class="auth-foot"><span><a href="/admin/login.html">العودة لتسجيل الدخول</a></span></div>
+    </div>
+  </main>
+  <script src="/js/app/auth.js"></script>
+  <script>
+    (async () => {
+      const $ = (id) => document.getElementById(id);
+      const post = async (body) => {
+        const r = await fetch("/api/setup/owner", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.success) throw new Error(d.message || d.error || "تعذر إكمال العملية");
+        return d;
+      };
+      let s;
+      try { s = await (await fetch("/api/setup/status", { credentials: "same-origin" })).json(); }
+      catch { $("state").innerHTML = BS.emptyState("تعذر الاتصال بالخادم", "حاول تحديث الصفحة", "triangle-alert"); return; }
+      $("state").remove();
+
+      if (!s.needs_setup) { $("done").classList.remove("hidden"); return; }
+      if (s.can_claim) $("claim").classList.remove("hidden");
+      $("setupForm").classList.remove("hidden");
+      if (s.has_admins) {
+        $("tokenField").classList.remove("hidden");
+        if (!s.token_configured && !s.can_claim) {
+          $("setupForm").insertAdjacentHTML("afterbegin", `<div class="notice warn">${BS.icon("triangle-alert", 18)}<span>لم يُضبط سر <code class="ltr">ADMIN_SETUP_TOKEN</code> بعد. أضفه عبر <code class="ltr">wrangler secret put ADMIN_SETUP_TOKEN</code> أو سجّل الدخول بحساب مدير حالي ثم عد لهذه الصفحة.</span></div>`);
+        }
+      }
+
+      $("claimBtn").addEventListener("click", async (e) => {
+        const btn = e.currentTarget; BS.busy(btn, true, "جاري التفعيل…");
+        try { const d = await post({ claim: true }); BS.toast(d.message, "ok"); setTimeout(() => location.replace(d.redirect || "/admin/dashboard.html"), 700); }
+        catch (err) { BS.toast(err.message, "bad"); BS.busy(btn, false); }
+      });
+
+      $("setupForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const f = e.currentTarget;
+        const body = { name: f.name.value.trim(), username: f.username.value.trim(), email: f.email.value.trim(), password: f.password.value };
+        if (s.has_admins) body.setup_token = f.setup_token.value;
+        if (!body.name || !body.username || !body.password) return BS.toast("أكمل الحقول المطلوبة", "warn");
+        if (body.password.length < 10) return BS.toast("كلمة المرور 10 أحرف على الأقل", "warn");
+        if (body.password !== f.confirm.value) return BS.toast("كلمتا المرور غير متطابقتين", "warn");
+        const btn = f.querySelector("[type=submit]"); BS.busy(btn, true, "جاري الإنشاء…");
+        try {
+          const d = await post(body);
+          f.innerHTML = `<div class="notice ok">${BS.icon("circle-check", 18)}<span>${BS.esc(d.message)}</span></div><a class="btn block" style="height:48px" href="/admin/login.html">${BS.icon("key-round", 18)} تسجيل الدخول</a>`;
+          $("claim").classList.add("hidden");
+        } catch (err) { BS.toast(err.message, "bad"); BS.busy(btn, false); }
+      });
+    })();
+  </script>
+</body>
+</html>
